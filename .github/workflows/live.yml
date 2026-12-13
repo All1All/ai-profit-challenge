@@ -1,0 +1,31 @@
+name: live-api
+# Real Claude API smoke tests (costs a few cents). Needs repo secret ANTHROPIC_API_KEY.
+# Runs: manually, on pushes to main, or when the label "live-api" is added to a pull request.
+on:
+  workflow_dispatch:
+  push: {branches: [main]}
+  pull_request:
+    types: [labeled]
+jobs:
+  live:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'live-api'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: {POSTGRES_PASSWORD: postgres}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APC_TEST_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      APC_LIVE_TESTS: "1"
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - name: Fail clearly when the secret is missing
+        run: test -n "$ANTHROPIC_API_KEY" || { echo "Repository secret ANTHROPIC_API_KEY is not set"; exit 1; }
+      - run: pytest -q -rs tests/live

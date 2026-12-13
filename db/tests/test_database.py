@@ -125,15 +125,27 @@ def test_no_spending_when_challenge_not_running(db, ids):
 
 
 # --------------------------------------------------------------------------- approvals
+def researched_opportunity(db, ids):
+    opp = one(db, "insert into opportunities(agent_id,workspace_id,title,market,score_demand,score_willingness_to_pay,"
+                  "score_competition,score_entry_barriers,score_startup_cost,score_time_to_revenue,score_margin,"
+                  "score_recurring,score_scalability,score_skill_fit,score_legal_platform,score_risk) "
+                  "values (%s,%s,'Ads-led templates','SA',6,6,6,6,6,6,6,6,6,6,6,6) returning id", ids.agent_A, ids.ws_A)
+    for i in range(2):
+        db.execute("insert into market_research(agent_id,workspace_id,opportunity_id,topic,market,summary) "
+                   "values (%s,%s,%s,%s,'SA','evidence')", (ids.agent_A, ids.ws_A, opp, f"t{i}"))
+    return opp
+
+
 def new_request(db, ids, rtype="budget_increase", cost=50, perm=None, risk=3):
+    opp = researched_opportunity(db, ids) if rtype in ("budget_increase", "revenue_reinvestment") else None
     return one(db, """insert into approval_requests(challenge_id,agent_id,workspace_id,request_type,requested_resource,
                        requested_permission_code,business_justification,current_limitation,expected_cost_usd,
                        expected_benefit_usd,expected_benefit,alternatives,risk_level,risk_assessment,
-                       expected_implementation_time,rejection_consequences)
+                       expected_implementation_time,rejection_consequences,opportunity_id)
                      values (%s,%s,%s,%s,'Ads budget',%s,'Validated demand needs paid ads to reach buyers',
                        'Budget exhausted',%s,300,'~6 extra sales','["organic only"]',%s,'Moderate: ad spend may not convert',
-                       '2 days','Slower growth') returning id""",
-               ids.challenge, ids.agent_A, ids.ws_A, rtype, perm, cost, risk)
+                       '2 days','Slower growth',%s) returning id""",
+               ids.challenge, ids.agent_A, ids.ws_A, rtype, perm, cost, risk, opp)
 
 
 def test_budget_increase_requires_owner(db, ids):
@@ -276,9 +288,9 @@ def test_full_net_profit_formula(db, ids):
         db.execute("select allocate_infrastructure_cost(%s)", (cost,))
         with expect_error(db, "already allocated"):
             db.execute("select allocate_infrastructure_cost(%s)", (cost,))
-        db.execute("insert into model_usage(agent_id,route,provider,model_id,cost_usd,outcome)"
-                   " values (%s,'worker','anthropic','claude-sonnet-5-5',1.234,'success')", (ids.agent_A,))
-        day = one(db, "select current_date")
+        db.execute("insert into model_usage(agent_id,route,provider,model_id,cost_usd,outcome,created_at)"
+                   " values (%s,'worker','anthropic','claude-sonnet-5-5',1.234,'success', now() - interval '1 day')", (ids.agent_A,))
+        day = one(db, "select (now() at time zone 'UTC')::date - 1")  # only completed UTC days are posted
         assert one(db, "select post_model_usage_to_ledger(%s, %s)", ids.agent_A, day) == D("1.23")
         db.execute("select post_model_usage_to_ledger(%s, %s)", (ids.agent_A, day))  # idempotent
     allocs = sorted(r[0] for r in db.execute("select amount_usd from infrastructure_cost_allocations"))
@@ -303,7 +315,7 @@ def test_ledgers_are_append_only(db, ids):
 
 # --------------------------------------------------------------------------- skills & knowledge
 def test_skills_need_platform_verification(db, ids):
-    skill = one(db, "insert into skills(code,name,category) values ('powerbi.dax','DAX','power_bi') returning id")
+    skill = one(db, "insert into skills(code,name,category) values ('test.dax-basic','DAX basics','power_bi') returning id")
     with acting(db, ids.p_A):
         with expect_error(db, "capability evaluator"):
             db.execute("insert into skill_acquisitions(agent_id,workspace_id,skill_id,status,test_passed)"

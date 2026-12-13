@@ -10,7 +10,8 @@ import pytest
 from apc.db import Database
 from apc.migrate import apply_migrations
 from apc.seed import seed_challenge
-from apc.tools.builtin import builtin_tools
+from apc.engines import all_tools
+from apc.engines.skills import CapabilityEvaluator
 
 ADMIN_DSN = os.environ.get("APC_TEST_ADMIN_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/postgres")
 TEMPLATE = "apc_rt_template"
@@ -27,7 +28,7 @@ def seeded():
         a.execute(f"create database {TEMPLATE}")
     apply_migrations(dsn_for(TEMPLATE))
     with psycopg.connect(dsn_for(TEMPLATE)) as c:
-        res = seed_challenge(c, builtin_tools())
+        res = seed_challenge(c, all_tools(CapabilityEvaluator(None)))
         c.execute("update challenges set status='active', starts_at=now()-interval '1 day', ends_at=now()+interval '29 days'")
         c.commit()
     return res

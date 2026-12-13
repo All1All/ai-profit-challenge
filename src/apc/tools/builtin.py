@@ -76,9 +76,7 @@ def record_research(ctx: ToolContext, a: dict) -> ToolResult:
                     "summary,confidence,shareable) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id",
                (str(ctx.agent_id), str(ctx.workspace_id), a["opportunity_id"], a["topic"], a["market"], a["source_url"],
                 a["source_type"], a["summary"], a["confidence"], a["shareable"]))
-    if a["opportunity_id"]:
-        _rows(ctx, "update opportunities set evidence_count = evidence_count + 1 where id=%s and agent_id=%s returning id",
-              (a["opportunity_id"], str(ctx.agent_id)))
+    # evidence_count on the opportunity is maintained by a database trigger.
     return ToolResult(_json(row))
 
 
@@ -114,22 +112,23 @@ def request_approval(ctx: ToolContext, a: dict) -> ToolResult:
     row = _one(ctx, """insert into approval_requests(challenge_id,agent_id,workspace_id,request_type,requested_resource,
                        requested_permission_code,requested_duration,business_justification,current_limitation,
                        expected_cost_usd,expected_benefit_usd,expected_benefit,alternatives,risk_level,risk_assessment,
-                       expected_implementation_time,rejection_consequences)
-                       values (%s,%s,%s,%s,%s,%s,make_interval(days => %s),%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s) returning id""",
+                       expected_implementation_time,rejection_consequences,opportunity_id)
+                       values (%s,%s,%s,%s,%s,%s,make_interval(days => %s),%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s) returning id, expected_roi""",
                (str(ctx.challenge_id), str(ctx.agent_id), str(ctx.workspace_id), a["request_type"], a["requested_resource"],
                 a["requested_permission_code"], a["duration_days"] or 7, a["business_justification"],
                 a["current_limitation"], a["expected_cost_usd"], a["expected_benefit_usd"], a["expected_benefit"],
                 json.dumps(a["alternatives"]), a["risk_level"], a["risk_assessment"],
-                a["expected_implementation_time"], a["rejection_consequences"]))
+                a["expected_implementation_time"], a["rejection_consequences"], a["opportunity_id"]))
     req = row["id"]
     if a["block_current_task"] and ctx.task_id:
         _rows(ctx, "update tasks set status='waiting_approval', blocked_reason=%s, approval_request_id=%s "
                    "where id=%s and agent_id=%s returning id",
               (f"waiting for approval {req}", req, str(ctx.task_id), str(ctx.agent_id)))
-        return ToolResult(_json({"approval_request_id": req, "status": "pending",
+        return ToolResult(_json({"approval_request_id": req, "status": "pending", "expected_roi": row["expected_roi"],
                                  "note": "This task is paused until the owner decides. Continue other work."}),
                           task_state="waiting_approval", approval_request_id=req)
-    return ToolResult(_json({"approval_request_id": req, "status": "pending"}), approval_request_id=req)
+    return ToolResult(_json({"approval_request_id": req, "status": "pending", "expected_roi": row["expected_roi"]}),
+                      approval_request_id=req)
 
 
 def propose_shared_knowledge(ctx: ToolContext, a: dict) -> ToolResult:
@@ -175,14 +174,16 @@ def builtin_tools() -> list[ToolSpec]:
         ToolSpec("get_budget_status", "Your verified financial summary, available budget and today's model spend.",
                  schema({}), get_budget_status),
         ToolSpec("request_approval",
-                 "Ask the owner for anything outside your permissions or budget. All fields are mandatory and specific.",
+                 "Ask the owner for anything outside your permissions or budget. All fields are mandatory and specific. "
+                 "For budget_increase or revenue_reinvestment: first analyse the opportunity (at least 2 research records), "
+                 "then give its opportunity_id, expected_cost_usd and expected_benefit_usd; the owner sees the expected ROI.",
                  schema({"request_type": {"type": "string", "enum": APPROVAL_TYPES}, "requested_resource": S,
                          "requested_permission_code": NS, "duration_days": {"type": ["integer", "null"], "minimum": 1, "maximum": 30},
                          "business_justification": S, "current_limitation": S, "expected_cost_usd": {"type": "number", "minimum": 0},
                          "expected_benefit_usd": {"type": ["number", "null"], "minimum": 0}, "expected_benefit": S,
                          "alternatives": {"type": "array", "items": S}, "risk_level": I(1, 5), "risk_assessment": S,
                          "expected_implementation_time": S, "rejection_consequences": S,
-                         "block_current_task": {"type": "boolean"}}),
+                         "block_current_task": {"type": "boolean"}, "opportunity_id": NS}),
                  request_approval, agent_kinds=both),
         ToolSpec("propose_shared_knowledge",
                  "Propose general, public knowledge for all agents (never customer data or private plans). Manager reviews it.",

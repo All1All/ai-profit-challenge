@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from apc.db import Database
-from apc.llm.router import AllModelsFailed, BudgetBlocked, ModelRouter, RouteNotAllowed
+from apc.llm.router import AllModelsFailed, BudgetBlocked, BudgetExhausted, ModelRouter, RouteNotAllowed
 from apc.llm.types import ProviderError
 from apc.runtime import prompts
 from apc.runtime.queue import TaskQueue
@@ -26,6 +26,8 @@ WEB_SERVER_TOOLS = [
     {"type": "web_search_20260318", "name": "web_search", "max_uses": 5},
     {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": 5},
 ]
+
+SCOPE_ROUTES = ("strategy", "worker", "coding", "fast")   # never 'escalation' (needs owner approval)
 
 
 @dataclass
@@ -55,6 +57,16 @@ class AgentRunner:
                                "order by reviewed_at desc limit 20", (agent["challenge_id"],)).fetchall()
         return agent, profile, budget, memories, shared
 
+    def _route_for(self, agent: dict[str, Any], task: dict[str, Any]) -> str:
+        """Managers always use the manager route. A task may ask for a cheaper or stronger route in
+        scope.route (scheduler: 'fast' for checks, 'strategy' for weekly reviews), but never escalation."""
+        if agent["kind"] == "manager":
+            return "manager"
+        requested = (task.get("scope") or {}).get("route")
+        if requested in SCOPE_ROUTES:
+            return requested
+        return self.router.config.task_type_routes.get(task["task_type"], "worker")
+
     def run_next(self, agent_id: UUID | str) -> RunOutcome | None:
         task = self.queue.claim_next(agent_id)
         if task is None:
@@ -74,7 +86,7 @@ class AgentRunner:
             web_ok = c.execute("select agent_has_permission(%s,'tool:web_research','tool',1::smallint) as ok",
                                (agent_id,)).fetchone()["ok"]
         server_tools = WEB_SERVER_TOOLS if web_ok else []
-        route = "manager" if agent["kind"] == "manager" else self.router.config.task_type_routes.get(task["task_type"], "worker")
+        route = self._route_for(agent, task)
 
         system = prompts.system_prompt(agent, profile)
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompts.task_message(
@@ -90,6 +102,10 @@ class AgentRunner:
             try:
                 resp = self.router.call(agent_id=agent_id, route=route, system=system, messages=messages,
                                         tools=tool_defs, server_tools=server_tools, task_id=task["id"])
+            except BudgetExhausted as e:
+                # Only an owner-approved budget increase can unblock this.
+                self.queue.finish(task["id"], "blocked", {"reason": str(e)}, blocked_reason="budget exhausted")
+                return RunOutcome(task["id"], "blocked", steps, str(e))
             except BudgetBlocked as e:
                 # Retry tomorrow-ish; the task is not the agent's fault.
                 self.queue.finish(task["id"], "queued", {"reason": str(e)}, retry_in_seconds=6 * 3600)

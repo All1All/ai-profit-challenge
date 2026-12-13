@@ -23,6 +23,10 @@ class BudgetBlocked(Exception):
     """The agent reached its daily model spend cap."""
 
 
+class BudgetExhausted(BudgetBlocked):
+    """A competitor's own budget is used up (model costs are paid from it, decision D-016)."""
+
+
 class RouteNotAllowed(Exception):
     """The route needs an approval the agent does not hold."""
 
@@ -36,6 +40,7 @@ class AgentInfo:
     agent_id: UUID
     kind: str
     daily_cap_usd: Decimal
+    budget_available_usd: Decimal | None = None   # None for agents without a budget (manager)
 
 
 class ModelRouter:
@@ -49,13 +54,15 @@ class ModelRouter:
     def _agent(self, agent_id: UUID | str) -> AgentInfo:
         with self.db.session(self._system) as c:
             row = c.execute(
-                "select a.id, a.kind, b.daily_model_cap_usd from agents a "
+                "select a.id, a.kind, b.daily_model_cap_usd, "
+                "case when b.id is not null then budget_available(b.id) end as available from agents a "
                 "left join budgets b on b.agent_id = a.id where a.id = %s", (str(agent_id),)).fetchone()
         if not row:
             raise LookupError(f"unknown agent {agent_id}")
         cap = row["daily_model_cap_usd"] if row["daily_model_cap_usd"] is not None else (
             self.config.manager_daily_cap_usd if row["kind"] == "manager" else self.config.default_daily_cap_usd)
-        return AgentInfo(row["id"], row["kind"], Decimal(cap))
+        avail = Decimal(row["available"]) if row["available"] is not None else None
+        return AgentInfo(row["id"], row["kind"], Decimal(cap), avail)
 
     def spend_today(self, agent_id: UUID | str) -> Decimal:
         with self.db.session(self._system) as c:
@@ -87,6 +94,10 @@ class ModelRouter:
         if not self._route_allowed(agent_id, r):
             raise RouteNotAllowed(f"route {route!r} requires owner approval (permission model:{route})")
         agent = self._agent(agent_id)
+        if agent.budget_available_usd is not None and agent.budget_available_usd <= 0:
+            self._record(agent_id, task_id, r, r.model, "none", Usage(), Decimal(0), None, "budget_blocked", "budget_exhausted")
+            raise BudgetExhausted(f"budget exhausted: available {agent.budget_available_usd} USD "
+                                  "(model costs are paid from the agent budget)")
         spent = self.spend_today(agent_id)
         if spent >= agent.daily_cap_usd:
             self._record(agent_id, task_id, r, r.model, "none", Usage(), Decimal(0), None, "budget_blocked", "daily_cap")
