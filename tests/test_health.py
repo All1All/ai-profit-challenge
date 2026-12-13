@@ -127,3 +127,14 @@ def test_monitor_script_records_runs(database, conn):
 def test_monitor_script_unreachable_database():
     r = run_monitor("postgresql://nobody:secret-pw@127.0.0.1:1/none")
     assert r.returncode == 1 and "Database unreachable" in r.stdout and "secret-pw" not in r.stdout
+
+
+def test_agents_a_and_b_steer_clear_of_owner_field(conn):
+    """D-041: A and B start away from Excel / Power BI / automation; C keeps B2B services."""
+    rows = dict(conn.execute("select a.code, array_to_string(p.initial_focus, ' ') from agents a "
+                             "join agent_profiles p on p.agent_id = a.id").fetchall())
+    for code in ("A", "B"):
+        assert not any(w in rows[code].lower() for w in ("excel", "power bi", "automation", "b2b")), rows[code]
+    assert "b2b services" in rows["C"]
+    from apc.runtime.prompts import COMMON_RULES
+    assert "owner's existing clients" in COMMON_RULES and "owner's own service lines" in COMMON_RULES

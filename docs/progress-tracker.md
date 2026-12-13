@@ -46,6 +46,7 @@
 | 7 | فحص عزل البيانات بين الوكلاء على كل جداول الوكلاء (29 جدولاً، يلتقط الجداول الجديدة تلقائياً) | ✓ 6 اختبارات | `db/tests/test_rls_sweep.py` |
 | 7 | نسخ احتياطي يومي مع استرجاع فعلي ومقارنة، مشفّر AES-256 | ✓ نجح على staging (38 جدولاً متطابقاً)؛ الحفظ ينتظر سر BACKUP_PASSPHRASE | `scripts/backup.sh`, `.github/workflows/backup.yml` |
 | 7 | مراقبة كل ساعة وتنبيهات تيليجرام بالعربي (ترحيل 0016) | ✓ 8 اختبارات + تشغيل على staging (0 مشاكل) | `src/apc/ops/health.py`, `scripts/monitor.py`, `.github/workflows/monitor.yml` |
+| 7 | حماية عمل المالك وتوجيه A وB بعيداً عن مجاله (D-041، ترحيل 0017) | ✓ 6 اختبارات | `db/migrations/0017_owner_protection.sql`, `db/tests/test_owner_protection.py` |
 | 7 | قائمة جاهزية الإنتاج | ✓ أُرسلت للمالك للموافقة | Claude Doc |
 | 8 | الإطلاق | ○ ينتظر موافقة المالك على قائمة الجاهزية | — |
 
