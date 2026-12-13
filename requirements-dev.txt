@@ -3,3 +3,5 @@ psycopg[binary]>=3.2
 pyyaml>=6
 jsonschema>=4.23
 pytest>=8
+fastapi>=0.168
+httpx>=0.29
