@@ -5,14 +5,15 @@ version: 1
 providers:
   anthropic:
     api_key_env: ANTHROPIC_API_KEY
-    server_side_fallback: default          # beta header server-side-fallback-2026-07-01
+    # Models flagged server_side_fallback get `fallbacks: "default"` + beta server-side-fallback-2026-07-01.
+    # Haiku has no server-side refusal fallback; the router's own chain covers it.
   # openai / google / local providers are disabled until their current model IDs
   # are verified from official docs (see docs/03-model-selection.md §6).
 
 models:
-  claude-fable-5-2:  {provider: anthropic, input_per_mtok: 8.00, output_per_mtok: 40.00, cache_read_per_mtok: 0.20, context: 1000000}
-  claude-opus-5-5:   {provider: anthropic, input_per_mtok: 4.00, output_per_mtok: 20.00, cache_read_per_mtok: 0.20, context: 1000000}
-  claude-sonnet-5-5: {provider: anthropic, input_per_mtok: 2.00, output_per_mtok: 10.00, cache_read_per_mtok: 0.10, context: 1000000}
+  claude-fable-5-2:  {provider: anthropic, server_side_fallback: true, input_per_mtok: 8.00, output_per_mtok: 40.00, cache_read_per_mtok: 0.20, context: 1000000}
+  claude-opus-5-5:   {provider: anthropic, server_side_fallback: true, input_per_mtok: 4.00, output_per_mtok: 20.00, cache_read_per_mtok: 0.20, context: 1000000}
+  claude-sonnet-5-5: {provider: anthropic, server_side_fallback: true, input_per_mtok: 2.00, output_per_mtok: 10.00, cache_read_per_mtok: 0.10, context: 1000000}
   claude-haiku-5-5:  {provider: anthropic, input_per_mtok: 0.10, output_per_mtok: 0.50,  context: 1000000, note: "price valid up to 100K-token prompts"}
 
 routes:

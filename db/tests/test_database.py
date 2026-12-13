@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import psycopg
 
-from conftest import acting, expect_error
+from db_helpers import acting, expect_error
 
 D = Decimal
 
