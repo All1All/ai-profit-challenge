@@ -88,3 +88,10 @@ def test_empty_list_blocks_nothing(db, ids):
     o = opp(db, ids, "Excel automation for retailers")
     db.execute("update opportunities set status='selected' where id=%s", (o,))
     db.execute("insert into customers(agent_id,workspace_id,display_name) values (%s,%s,'Any Buyer')", (ids.agent_C, ids.ws_C))
+
+
+def test_agents_cannot_probe_the_service_list(db, ids):
+    protect(db, ids, "service_line", "power bi dashboards")
+    with acting(db, ids.p_C):
+        with expect_error(db, "permission denied"):
+            db.execute("select owner_service_conflict(%s,'power bi dashboards')", (ids.challenge,))
