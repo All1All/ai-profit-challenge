@@ -2,7 +2,7 @@ import json
 from decimal import Decimal
 
 from apc.tools.base import ToolResult, ToolSpec, schema
-from apc.tools.builtin import builtin_tools
+from apc.tools.builtin import SCORE_FIELDS, builtin_tools
 from apc.tools.gateway import ToolGateway, ToolRegistry, redact
 from helpers import add_task, agent_ctx, scalar
 
@@ -101,14 +101,28 @@ def test_rate_limit(database, seeded):
 def test_request_approval_pauses_task(database, seeded):
     task = add_task(database, seeded)
     ctx = agent_ctx(database, seeded, task_id=task)
-    r = gw().execute(ctx, "request_approval", {
+    req = {
         "request_type": "budget_increase", "requested_resource": "USD 40 for ads", "requested_permission_code": None,
         "duration_days": None, "business_justification": "Landing page converts at 4% from organic; ads would scale it.",
         "current_limitation": "Budget nearly used", "expected_cost_usd": 40, "expected_benefit_usd": 120,
         "expected_benefit": "~4 extra sales", "alternatives": ["organic only"], "risk_level": 2,
         "risk_assessment": "Ads may not convert", "expected_implementation_time": "1 day",
-        "rejection_consequences": "Slower growth", "block_current_task": True})
+        "rejection_consequences": "Slower growth", "block_current_task": True, "opportunity_id": None}
+    # A budget request needs a researched opportunity (owner rule with D-022).
+    r = gw().execute(ctx, "request_approval", req)
+    assert r.is_error and "opportunity" in r.content
+    opp = json.loads(gw().execute(ctx, "record_opportunity", {
+        "title": "Ads for templates", "description": "d", "market": "SA", "business_model": "products",
+        "realistic_customers_30d": 4, "scores": {f: 6 for f in SCORE_FIELDS}}).content)["id"]
+    r = gw().execute(ctx, "request_approval", {**req, "opportunity_id": str(opp)})
+    assert r.is_error and "2 research records" in r.content
+    for i in range(2):
+        gw().execute(ctx, "record_research", {"topic": f"t{i}", "market": "SA", "summary": "s", "source_url": None,
+                                              "source_type": "web", "confidence": 3, "opportunity_id": str(opp),
+                                              "shareable": False})
+    r = gw().execute(ctx, "request_approval", {**req, "opportunity_id": str(opp)})
     assert not r.is_error and r.task_state == "waiting_approval"
+    assert json.loads(r.content)["expected_roi"] == "2.00"
     assert scalar(database, "select status from tasks where id=%s", task) == "waiting_approval"
 
 

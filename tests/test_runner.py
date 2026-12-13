@@ -52,7 +52,7 @@ def test_approval_pauses_and_owner_decision_requeues(database, seeded):
         "current_limitation": "No design tool", "expected_cost_usd": 15, "expected_benefit_usd": 60,
         "expected_benefit": "Higher conversion", "alternatives": ["free tools"], "risk_level": 2,
         "risk_assessment": "Low", "expected_implementation_time": "1 day",
-        "rejection_consequences": "Lower-quality mockups", "block_current_task": True})])
+        "rejection_consequences": "Lower-quality mockups", "block_current_task": True, "opportunity_id": None})])
     out = runner.run_next(seeded.agents["A"])
     assert out.status == "waiting_approval"
     assert runner.run_next(seeded.agents["A"]) is None          # nothing else queued; the task stays paused

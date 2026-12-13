@@ -31,6 +31,7 @@
 | 4 | اختبارات API حقيقية اختيارية (Haiku/Sonnet، توجيه، تسجيل التكلفة، أداة strict) | ✓ مختبر على API حقيقي: 3/3 في GitHub Actions (run 49105986918) | `tests/live/`, `.github/workflows/live.yml` |
 | 4 | ترحيل 0009: تكلفة النماذج من ميزانية الوكيل (D-016)، خصم فوري للاستهلاك غير المرحَّل، ترحيل يومي، إيقاف الوكيل عند نفاد الرصيد | ✓ مختبر | `db/migrations/0009_model_costs_from_budget.sql`, `tests/test_model_budget.py` |
 | 4 | ترحيل 0010: إعادة استثمار الربح حتى 50% (D-019) + أداة `reinvest_profit` | ✓ مختبر | `db/migrations/0010_profit_reinvestment.sql` |
+| 4 | ترحيل 0011: طلبات الميزانية تتطلب فرصة محللة وعائداً متوقعاً، مع حساب ROI (D-031) | ✓ مختبر | `db/migrations/0011_budget_requests_need_roi.sql` |
 | 5–8 | — | ○ | — |
 
 ## ما لم يُختبر بعد
