@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 from apc.api.app import TokenAuth, create_app
+from apc.api.auth import SupabaseAuth
 from apc.db import Database
 from apc.notify.telegram import ApprovalBot, TelegramClient, TelegramSettings
 
@@ -15,7 +16,10 @@ def build():
         owner_chat = os.environ.get("TELEGRAM_OWNER_USER_ID")
         bot = ApprovalBot(db, TelegramClient(os.environ["TELEGRAM_BOT_TOKEN"]),
                           TelegramSettings(os.environ["TELEGRAM_WEBHOOK_SECRET"], int(owner_chat) if owner_chat else None))
-    return create_app(db, TokenAuth.from_env(), bot)
+    supabase_url = os.environ.get("SUPABASE_URL")
+    supabase_auth = SupabaseAuth.for_project(db, supabase_url) if supabase_url else None
+    origins = [o.strip() for o in os.environ.get("APC_DASHBOARD_ORIGINS", "").split(",") if o.strip()]
+    return create_app(db, TokenAuth.from_env(), bot, supabase_auth, origins)
 
 
 app = build() if os.environ.get("DATABASE_URL") else None
