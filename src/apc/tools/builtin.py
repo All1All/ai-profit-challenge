@@ -76,9 +76,7 @@ def record_research(ctx: ToolContext, a: dict) -> ToolResult:
                     "summary,confidence,shareable) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id",
                (str(ctx.agent_id), str(ctx.workspace_id), a["opportunity_id"], a["topic"], a["market"], a["source_url"],
                 a["source_type"], a["summary"], a["confidence"], a["shareable"]))
-    if a["opportunity_id"]:
-        _rows(ctx, "update opportunities set evidence_count = evidence_count + 1 where id=%s and agent_id=%s returning id",
-              (a["opportunity_id"], str(ctx.agent_id)))
+    # evidence_count on the opportunity is maintained by a database trigger.
     return ToolResult(_json(row))
 
 

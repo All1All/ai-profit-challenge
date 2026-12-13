@@ -303,7 +303,7 @@ def test_ledgers_are_append_only(db, ids):
 
 # --------------------------------------------------------------------------- skills & knowledge
 def test_skills_need_platform_verification(db, ids):
-    skill = one(db, "insert into skills(code,name,category) values ('powerbi.dax','DAX','power_bi') returning id")
+    skill = one(db, "insert into skills(code,name,category) values ('test.dax-basic','DAX basics','power_bi') returning id")
     with acting(db, ids.p_A):
         with expect_error(db, "capability evaluator"):
             db.execute("insert into skill_acquisitions(agent_id,workspace_id,skill_id,status,test_passed)"
