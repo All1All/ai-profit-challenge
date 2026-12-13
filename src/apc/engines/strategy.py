@@ -63,6 +63,11 @@ def stop_project(ctx: ToolContext, a: dict) -> ToolResult:
     return ToolResult(_json({**row, "status": "stopped"}))
 
 
+def reinvest_profit(ctx: ToolContext, a: dict) -> ToolResult:
+    row = _one(ctx, "select reinvest_profit(%s,%s,%s) as remaining", (str(ctx.agent_id), a["amount_usd"], a["reason"]))
+    return ToolResult(_json({"reinvested_usd": a["amount_usd"], "remaining_headroom_usd": row["remaining"]}))
+
+
 def strategy_tools() -> list[ToolSpec]:
     return [
         ToolSpec("get_business_snapshot",
@@ -73,4 +78,9 @@ def strategy_tools() -> list[ToolSpec]:
                          "reason": S}), update_strategy),
         ToolSpec("stop_project", "Stop a project that the evidence says will not reach profit in time.",
                  schema({"project_id": S, "reason": S}), stop_project),
+        ToolSpec("reinvest_profit",
+                 "Move verified net profit into your budget: up to 50% of verified net profit in total without approval. "
+                 "For more, use request_approval with request_type 'revenue_reinvestment'.",
+                 schema({"amount_usd": {"type": "number", "exclusiveMinimum": 0, "maximum": 10000}, "reason": S}),
+                 reinvest_profit, risk_level=2, rate_limit_per_hour=10),
     ]

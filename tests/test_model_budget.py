@@ -1,4 +1,5 @@
 """Decision D-016: model costs are paid from each competitor's own USD 100 budget."""
+import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -75,3 +76,31 @@ def test_other_debits_still_cannot_overdraw(database, seeded):
         with database.admin() as c:
             c.execute("insert into budget_transactions(budget_id,agent_id,tx_type,amount_usd,description) "
                       "select id, agent_id, 'adjustment', -150, 'x' from budgets where agent_id=%s", (a,))
+
+
+# ------------------------------------------------------------------ D-019 reinvestment
+def test_reinvestment_is_capped_at_half_of_verified_net_profit(database, seeded):
+    from apc.config import load_config  # noqa: F401
+    from apc.engines import all_tools
+    from apc.engines.skills import CapabilityEvaluator
+    from apc.tools.gateway import ToolGateway, ToolRegistry
+    from helpers import agent_ctx
+    gw = ToolGateway(ToolRegistry(all_tools(CapabilityEvaluator(database))))
+    a = agent_ctx(database, seeded, "A")
+    r = gw.execute(a, "reinvest_profit", {"amount_usd": 1, "reason": "ads"})
+    assert r.is_error and "50%" in r.content                     # no profit yet
+    with database.admin() as c:                                  # 80 USD verified net profit
+        c.execute("insert into profit_ledger(challenge_id,agent_id,entry_type,amount_usd,source_table,source_id,occurred_at) "
+                  "values (%s,%s,'revenue',80,'test',gen_random_uuid(),now())", (seeded.challenge_id, seeded.agents["A"]))
+    before = available(database, seeded.agents["A"])
+    r = gw.execute(a, "reinvest_profit", {"amount_usd": 30, "reason": "scale the winning ad"})
+    assert not r.is_error and Decimal(json.loads(r.content)["remaining_headroom_usd"]) == 10
+    assert available(database, seeded.agents["A"]) == before + 30
+    assert gw.execute(a, "reinvest_profit", {"amount_usd": 10.01, "reason": "more"}).is_error
+    # Reinvestment is an internal transfer: net profit is unchanged.
+    assert scalar(database, "select sum(amount_usd) from profit_ledger where agent_id=%s", seeded.agents["A"]) == 80
+    # Another agent cannot reinvest for A.
+    b = agent_ctx(database, seeded, "B")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with database.session(b.principal_id) as c:
+            c.execute("select reinvest_profit(%s, 1, 'x')", (seeded.agents["A"],))
