@@ -4,8 +4,9 @@ Every request runs in a database session as the caller's principal, so Row Level
 the owner/financial-controller checks inside the SQL functions apply. The API holds no business
 rules of its own beyond input validation.
 
-Auth for now: per-person API tokens (sha256 hashes in APC_API_TOKENS). The Phase 6 dashboard
-will add Supabase Auth sessions on top of the same principal mapping.
+Auth: a Supabase Auth access token from the dashboard (verified against the project JWKS and
+mapped to a human principal), or a per-person API token (sha256 hashes in APC_API_TOKENS) for
+scripts.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from apc.api.auth import SupabaseAuth
 from apc.db import Database
 from apc.notify.telegram import ApprovalBot
 
@@ -69,13 +71,21 @@ def _db_error(e: psycopg.Error) -> HTTPException:
     return HTTPException(400, msg)
 
 
-def create_app(db: Database, auth: TokenAuth, bot: ApprovalBot | None = None) -> FastAPI:
-    app = FastAPI(title="AI Profit Challenge Control API", version="0.5.0")
+def create_app(db: Database, auth: TokenAuth, bot: ApprovalBot | None = None,
+               supabase_auth: SupabaseAuth | None = None, cors_origins: list[str] | None = None) -> FastAPI:
+    app = FastAPI(title="AI Profit Challenge Control API", version="0.6.0")
+    if cors_origins:
+        from fastapi.middleware.cors import CORSMiddleware
+        app.add_middleware(CORSMiddleware, allow_origins=cors_origins, allow_methods=["GET", "POST"],
+                           allow_headers=["Authorization", "Content-Type"], allow_credentials=False)
 
     def principal(authorization: str | None = Header(default=None)) -> str:
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(401, "missing bearer token")
-        pid = auth.principal_for(authorization.removeprefix("Bearer ").strip())
+        token = authorization.removeprefix("Bearer ").strip()
+        pid = auth.principal_for(token)
+        if pid is None and supabase_auth is not None and token.count(".") == 2:
+            pid = supabase_auth.principal_for(token)
         if pid is None:
             raise HTTPException(401, "invalid token")
         return pid
@@ -93,6 +103,13 @@ def create_app(db: Database, auth: TokenAuth, bot: ApprovalBot | None = None) ->
         with db.admin() as c:
             c.execute("select 1")
         return {"status": "ok"}
+
+    @app.get("/v1/me")
+    def me(pid: str = Depends(principal)):
+        row = run(pid, "select p.id, p.display_name, array_agg(r.role_code order by r.role_code) as roles "
+                       "from principals p join principal_roles r on r.principal_id=p.id and r.revoked_at is null "
+                       "where p.id=%s group by p.id, p.display_name", (pid,), many=False)
+        return row or {"id": pid, "roles": []}
 
     @app.get("/v1/overview")
     def overview(pid: str = Depends(principal)):
