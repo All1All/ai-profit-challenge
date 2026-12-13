@@ -22,6 +22,8 @@ jobs:
       APC_LIVE_TESTS: "1"
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      # Owner's numeric Telegram id (not a secret); a repository variable of the same name overrides it.
+      TELEGRAM_OWNER_USER_ID: ${{ vars.TELEGRAM_OWNER_USER_ID || '613503399' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
