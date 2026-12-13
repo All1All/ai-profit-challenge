@@ -1,0 +1,80 @@
+from decimal import Decimal
+
+import pytest
+
+from apc.config import load_config
+from apc.llm.fake import FakeProvider, text_reply
+from apc.llm.router import BudgetBlocked, ModelRouter, RouteNotAllowed
+from apc.llm.types import LLMResponse, ProviderError, Usage
+from helpers import scalar
+
+
+def test_config_is_consistent_and_prices_tokens():
+    cfg = load_config()
+    assert cfg.route("worker").chain[0] == "claude-sonnet-5-5"
+    assert cfg.route_for_task("build").name == "coding"
+    assert cfg.route_for_task("unknown-type").name == "worker"
+    opus = cfg.pricing("claude-opus-5-5")
+    assert opus.cost(1_000_000, 0) == Decimal("4.000000")
+    assert opus.cost(0, 1_000_000) == Decimal("20.000000")
+    assert opus.cost(0, 0, cache_read=1_000_000) == Decimal("0.200000")
+    assert opus.cost(0, 0, cache_write=1_000_000) == Decimal("5.000000")
+    assert cfg.pricing("claude-haiku-5-5").server_side_fallback is False
+    assert cfg.pricing("claude-sonnet-5-5").server_side_fallback is True
+
+
+def test_successful_call_is_recorded_with_cost(database, seeded):
+    fake = FakeProvider([text_reply("ok", tokens=(1_000_000, 100_000))])
+    router = ModelRouter(load_config(), database, {"anthropic": fake})
+    resp = router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "hi"}])
+    assert resp.text() == "ok"
+    req = fake.requests[0]
+    assert (req.model, req.effort, req.max_tokens, req.server_side_fallback) == ("claude-sonnet-5-5", "medium", 16000, True)
+    # 1M input * $2 + 100k output * $10/M = 3.00
+    assert scalar(database, "select cost_usd from model_usage where outcome='success'") == Decimal("3.000000")
+
+
+def test_retryable_error_falls_back_to_next_model(database, seeded):
+    fake = FakeProvider([ProviderError("overloaded", retryable=True, code="529"), text_reply("from fallback")])
+    router = ModelRouter(load_config(), database, {"anthropic": fake})
+    resp = router.call(agent_id=seeded.agents["A"], route="fast", system="s", messages=[{"role": "user", "content": "x"}])
+    assert [r.model for r in fake.requests] == ["claude-haiku-5-5", "claude-sonnet-5-5"]
+    assert resp.text() == "from fallback"
+    assert scalar(database, "select string_agg(outcome, ',' order by created_at) from model_usage") == "error,fallback"
+
+
+def test_non_retryable_error_is_raised(database, seeded):
+    fake = FakeProvider([ProviderError("bad", retryable=False, code="bad_request")])
+    router = ModelRouter(load_config(), database, {"anthropic": fake})
+    with pytest.raises(ProviderError):
+        router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+    assert len(fake.requests) == 1
+
+
+def test_daily_cap_blocks_calls(database, seeded):
+    with database.admin() as c:
+        c.execute("insert into model_usage(agent_id,route,provider,model_id,cost_usd,outcome) "
+                  "values (%s,'worker','anthropic','claude-sonnet-5-5',1.50,'success')", (seeded.agents["A"],))
+    fake = FakeProvider([text_reply("never")])
+    router = ModelRouter(load_config(), database, {"anthropic": fake})
+    with pytest.raises(BudgetBlocked):
+        router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+    assert fake.requests == []
+    assert scalar(database, "select count(*) from model_usage where outcome='budget_blocked'") == 1
+    # other agents are unaffected
+    fake.steps.append(text_reply("fine"))
+    router.call(agent_id=seeded.agents["B"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+
+
+def test_escalation_route_needs_approval(database, seeded):
+    router = ModelRouter(load_config(), database, {"anthropic": FakeProvider()})
+    with pytest.raises(RouteNotAllowed):
+        router.call(agent_id=seeded.agents["A"], route="escalation", system="s", messages=[])
+
+
+def test_server_side_fallback_served_by_other_model_is_marked(database, seeded):
+    resp = LLMResponse(model="claude-opus-4-8", stop_reason="end_turn", content=[{"type": "text", "text": "x"}],
+                       usage=Usage(10, 10))
+    router = ModelRouter(load_config(), database, {"anthropic": FakeProvider([resp])})
+    router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+    assert scalar(database, "select outcome || ':' || model_id from model_usage") == "fallback:claude-opus-4-8"

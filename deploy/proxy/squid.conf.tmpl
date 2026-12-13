@@ -1,0 +1,17 @@
+# Egress proxy for agent {{AGENT}}. Only allowlisted domains (and their subdomains) are reachable.
+http_port 3128
+acl allowed_sites dstdomain {{ALLOWED_DOMAINS}}
+acl SSL_ports port 443
+acl Safe_ports port 80 443
+acl CONNECT method CONNECT
+http_access deny !Safe_ports
+http_access deny CONNECT !SSL_ports
+# Block private address ranges even if a domain resolves to them (SSRF guard).
+acl private_dst dst 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 169.254.0.0/16 ::1 fc00::/7 fe80::/10
+http_access deny private_dst
+http_access allow allowed_sites
+http_access deny all
+access_log stdio:/dev/stdout
+cache deny all
+via off
+forwarded_for delete
