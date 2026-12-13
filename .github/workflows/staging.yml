@@ -1,0 +1,23 @@
+name: staging-setup
+# Verifies the Supabase staging database, applies pending migrations and seeds the
+# challenge once. Needs repo secret SUPABASE_STAGING_DB_URL. Never touches production.
+# Runs: manually, or when the label "staging-setup" is added to a pull request.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+concurrency: {group: staging-db, cancel-in-progress: false}
+jobs:
+  staging:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'staging-setup'
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_STAGING_DB_URL: ${{ secrets.SUPABASE_STAGING_DB_URL }}
+      TELEGRAM_OWNER_USER_ID: ${{ vars.TELEGRAM_OWNER_USER_ID || '613503399' }}
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - run: python scripts/staging_setup.py
