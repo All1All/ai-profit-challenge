@@ -303,5 +303,6 @@ def test_indirectly_scoped_tables(db, ids, swept):
           and not exists (select 1 from information_schema.columns k where k.table_schema = 'public'
                           and k.table_name = c.relname and k.column_name = any(%s))""", (list(SCOPE_COLUMNS),))}
     # every table outside the sweep is either challenge-wide by design or covered just above
-    assert unscoped <= {"approval_decisions", "challenges", "infrastructure_costs", "roles", "shared_knowledge",
+    assert unscoped <= {"approval_decisions", "challenges", "infrastructure_costs", "ops_health_runs", "roles",
+                        "shared_knowledge",
                         "skills", "workspaces"}, unscoped

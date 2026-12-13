@@ -1,0 +1,52 @@
+name: backup
+# Daily backup of the staging database (public schema) with a real restore check.
+# The dump is restored into a scratch PostgreSQL 17 and compared table by table before it is kept.
+# Kept file: AES-256 encrypted with repo secret BACKUP_PASSPHRASE, stored as a workflow artifact
+# for 30 days. Without that secret the restore check still runs but nothing is kept.
+# Failures and recoveries are sent to the owner on Telegram.
+# Runs: daily 02:30 Riyadh (schedules run from the default branch), manually, or with the
+# label "backup-check" on a pull request.
+on:
+  schedule: [{cron: "30 23 * * *"}]
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+concurrency: {group: staging-db, cancel-in-progress: false}
+jobs:
+  backup:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'backup-check'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: {POSTGRES_PASSWORD: postgres}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      BACKUP_SOURCE_DSN: ${{ secrets.SUPABASE_STAGING_DB_URL }}
+      MONITOR_DB_URL: ${{ secrets.SUPABASE_STAGING_DB_URL }}
+      RESTORE_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      BACKUP_LABEL: apc-staging
+      MONITOR_ENV: staging
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_OWNER_USER_ID: ${{ vars.TELEGRAM_OWNER_USER_ID || '613503399' }}
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - run: docker pull -q postgres:17
+      - run: scripts/backup.sh
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('backup-out/*.gpg') != ''
+        with:
+          name: apc-staging-backup-${{ github.run_id }}
+          path: backup-out/*.gpg*
+          retention-days: 30
+          if-no-files-found: error
+      - name: Record result and alert the owner
+        if: always()
+        run: python scripts/monitor.py --backup ${{ job.status == 'success' && 'success' || 'failure' }}
