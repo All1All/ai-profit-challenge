@@ -1,0 +1,41 @@
+# Central, replaceable model configuration. The ONLY place model identifiers may appear.
+# Source of IDs/prices: Anthropic official model table (cached 2026-11-03). Re-verify with
+# GET /v1/models during setup; a weekly job alerts on drift (never auto-switches).
+version: 1
+providers:
+  anthropic:
+    api_key_env: ANTHROPIC_API_KEY
+    server_side_fallback: default          # beta header server-side-fallback-2026-07-01
+  # openai / google / local providers are disabled until their current model IDs
+  # are verified from official docs (see docs/03-model-selection.md §6).
+
+models:
+  claude-fable-5-2:  {provider: anthropic, input_per_mtok: 8.00, output_per_mtok: 40.00, cache_read_per_mtok: 0.20, context: 1000000}
+  claude-opus-5-5:   {provider: anthropic, input_per_mtok: 4.00, output_per_mtok: 20.00, cache_read_per_mtok: 0.20, context: 1000000}
+  claude-sonnet-5-5: {provider: anthropic, input_per_mtok: 2.00, output_per_mtok: 10.00, cache_read_per_mtok: 0.10, context: 1000000}
+  claude-haiku-5-5:  {provider: anthropic, input_per_mtok: 0.10, output_per_mtok: 0.50,  context: 1000000, note: "price valid up to 100K-token prompts"}
+
+routes:
+  strategy:   {model: claude-opus-5-5,   effort: high,   fallbacks: [claude-sonnet-5-5], max_tokens: 32000}
+  coding:     {model: claude-opus-5-5,   effort: medium, fallbacks: [claude-sonnet-5-5], max_tokens: 64000}
+  worker:     {model: claude-sonnet-5-5, effort: medium, fallbacks: [claude-opus-5-5],   max_tokens: 16000}
+  fast:       {model: claude-haiku-5-5,  effort: low,    fallbacks: [claude-sonnet-5-5], max_tokens: 4000}
+  judge:      {model: claude-sonnet-5-5, effort: high,   fallbacks: [claude-opus-5-5],   max_tokens: 8000}
+  manager:    {model: claude-sonnet-5-5, effort: medium, fallbacks: [claude-haiku-5-5],  max_tokens: 16000}
+  escalation: {model: claude-fable-5-2,  effort: high,   fallbacks: [claude-opus-5-5],   max_tokens: 32000, requires_approval: true}
+
+task_type_routes:
+  research: worker
+  build: coding
+  marketing: worker
+  sales: worker
+  delivery: coding
+  learning: worker
+  finance: fast
+  ops: fast
+  general: worker
+
+limits:
+  default_daily_cap_usd_per_agent: 1.50
+  manager_daily_cap_usd: 0.50
+  max_retries: 2
