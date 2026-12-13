@@ -276,9 +276,9 @@ def test_full_net_profit_formula(db, ids):
         db.execute("select allocate_infrastructure_cost(%s)", (cost,))
         with expect_error(db, "already allocated"):
             db.execute("select allocate_infrastructure_cost(%s)", (cost,))
-        db.execute("insert into model_usage(agent_id,route,provider,model_id,cost_usd,outcome)"
-                   " values (%s,'worker','anthropic','claude-sonnet-5-5',1.234,'success')", (ids.agent_A,))
-        day = one(db, "select current_date")
+        db.execute("insert into model_usage(agent_id,route,provider,model_id,cost_usd,outcome,created_at)"
+                   " values (%s,'worker','anthropic','claude-sonnet-5-5',1.234,'success', now() - interval '1 day')", (ids.agent_A,))
+        day = one(db, "select (now() at time zone 'UTC')::date - 1")  # only completed UTC days are posted
         assert one(db, "select post_model_usage_to_ledger(%s, %s)", ids.agent_A, day) == D("1.23")
         db.execute("select post_model_usage_to_ledger(%s, %s)", (ids.agent_A, day))  # idempotent
     allocs = sorted(r[0] for r in db.execute("select amount_usd from infrastructure_cost_allocations"))

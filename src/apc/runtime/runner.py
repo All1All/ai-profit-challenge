@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from apc.db import Database
-from apc.llm.router import AllModelsFailed, BudgetBlocked, ModelRouter, RouteNotAllowed
+from apc.llm.router import AllModelsFailed, BudgetBlocked, BudgetExhausted, ModelRouter, RouteNotAllowed
 from apc.llm.types import ProviderError
 from apc.runtime import prompts
 from apc.runtime.queue import TaskQueue
@@ -102,6 +102,10 @@ class AgentRunner:
             try:
                 resp = self.router.call(agent_id=agent_id, route=route, system=system, messages=messages,
                                         tools=tool_defs, server_tools=server_tools, task_id=task["id"])
+            except BudgetExhausted as e:
+                # Only an owner-approved budget increase can unblock this.
+                self.queue.finish(task["id"], "blocked", {"reason": str(e)}, blocked_reason="budget exhausted")
+                return RunOutcome(task["id"], "blocked", steps, str(e))
             except BudgetBlocked as e:
                 # Retry tomorrow-ish; the task is not the agent's fault.
                 self.queue.finish(task["id"], "queued", {"reason": str(e)}, retry_in_seconds=6 * 3600)
