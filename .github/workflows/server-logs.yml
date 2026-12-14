@@ -1,0 +1,31 @@
+name: server-logs
+# Read-only: prints container status and recent API/worker logs from the staging server.
+# Runs when the label "server-logs" is added to a pull request (remove it after).
+on:
+  pull_request:
+    types: [labeled]
+jobs:
+  logs:
+    if: github.event.label.name == 'server-logs'
+    runs-on: ubuntu-latest
+    env:
+      HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+      KEY_NAME: apc-logs-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ssh-keygen -q -t ed25519 -N '' -C "$KEY_NAME" -f ~/k
+          python3 scripts/hcloud.py add-key "$KEY_NAME" ~/k.pub
+          IP=$(python3 - <<'PY'
+          import json, os, urllib.request
+          r = urllib.request.Request("https://api.hetzner.cloud/v1/servers?label_selector=apc-role=staging",
+                                     headers={"Authorization": f"Bearer {os.environ['HCLOUD_TOKEN']}"})
+          print(json.load(urllib.request.urlopen(r))["servers"][0]["public_net"]["ipv4"]["ip"])
+          PY
+          )
+          sleep 5
+          ssh -i ~/k -o StrictHostKeyChecking=accept-new root@"$IP" \
+            'cd /opt/apc/deploy/server && docker compose ps -a && docker ps --format "{{.Names}} {{.Status}}" && docker compose logs --no-color --tail 150 worker && docker compose logs --no-color --tail 30 api' \
+            | grep -v -iE 'api_key|token|secret|password|postgresql://' || true
+      - if: always()
+        run: python3 scripts/hcloud.py delete-key "$KEY_NAME" || true
