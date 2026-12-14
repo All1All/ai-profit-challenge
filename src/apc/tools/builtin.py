@@ -103,6 +103,25 @@ def get_budget_status(ctx: ToolContext, a: dict) -> ToolResult:
     return ToolResult(_json({**(fin or {}), **(spend or {})}))
 
 
+def competition_overview(ctx: ToolContext, a: dict) -> ToolResult:
+    """Manager only: verified numbers for every agent, read through RLS (no write access)."""
+    agents = _rows(ctx, "select a.code, a.name, a.status, f.* from agents a "
+                        "left join agent_financial_summary f on f.agent_id = a.id "
+                        "where a.challenge_id = %s and a.kind = 'competitor' order by a.code", (str(ctx.challenge_id),))
+    for row in agents:
+        row.update(_one(ctx, "select model_spend_today(%s) as model_spend_today_usd", (str(row["agent_id"]),)) or {}
+                   if row.get("agent_id") else {})
+    tasks = _rows(ctx, "select a.code, t.status, count(*) as n from tasks t join agents a on a.id = t.agent_id "
+                       "where a.challenge_id = %s group by a.code, t.status order by a.code, t.status", (str(ctx.challenge_id),))
+    opps = _rows(ctx, "select a.code, o.status, count(*) as n from opportunities o join agents a on a.id = o.agent_id "
+                      "where a.challenge_id = %s group by a.code, o.status order by a.code, o.status", (str(ctx.challenge_id),))
+    pending = _one(ctx, "select count(*) as n from approval_requests where challenge_id = %s and status = 'pending'",
+                   (str(ctx.challenge_id),))
+    return ToolResult(_json({"agents": agents, "tasks_by_status": tasks, "opportunities_by_status": opps,
+                             "pending_approvals": (pending or {}).get("n", 0),
+                             "note": "Only verified, collected revenue counts. Rows you cannot see are hidden by policy."}))
+
+
 # ------------------------------------------------------------------ approvals
 APPROVAL_TYPES = ["budget_increase", "paid_subscription", "credential_access", "financial_commitment", "contract",
                   "high_risk_action", "production_change", "policy_exception", "tool", "skill", "permission",
@@ -172,6 +191,10 @@ def builtin_tools() -> list[ToolSpec]:
                  create_task, agent_kinds=both),
         ToolSpec("create_project", "Start a project for a selected opportunity.",
                  schema({"name": S, "description": S, "business_model": S, "opportunity_id": NS}), create_project),
+        ToolSpec("competition_overview",
+                 "Read-only: verified revenue, profit, budget, today's model spend, task and opportunity counts for every "
+                 "competing agent, plus pending approvals. Use it before writing any report.",
+                 schema({}), competition_overview, agent_kinds=("manager",)),
         ToolSpec("get_budget_status", "Your verified financial summary, available budget and today's model spend.",
                  schema({}), get_budget_status),
         ToolSpec("request_approval",
