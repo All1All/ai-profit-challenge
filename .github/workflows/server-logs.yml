@@ -26,6 +26,6 @@ jobs:
           sleep 5
           ssh -i ~/k -o StrictHostKeyChecking=accept-new root@"$IP" \
             'cd /opt/apc/deploy/server && docker compose ps -a && docker ps --format "{{.Names}} {{.Status}}" && docker compose logs --no-color --tail 150 worker && docker compose logs --no-color --tail 30 api' \
-            | grep -v -iE 'api_key|token|secret|password|postgresql://' || true
+            | sed -E 's/sk-ant-[A-Za-z0-9_-]+/sk-ant-***/g; s#postgres(ql)?://[^ ]+#postgresql://***#g; s/[0-9]{8,10}:[A-Za-z0-9_-]{30,}/***bot-token***/g' || true
       - if: always()
         run: python3 scripts/hcloud.py delete-key "$KEY_NAME" || true
