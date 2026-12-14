@@ -1,0 +1,156 @@
+name: deploy-staging
+# Creates (first run only) and updates the staging server on Hetzner Cloud, then starts the
+# platform (API, worker, Caddy) against the Supabase STAGING database. Never touches production.
+# Runs: manually, or when the label "deploy-staging" is added to a pull request (remove it after).
+#
+# Secrets: HCLOUD_TOKEN (read & write), HCLOUD_READ_TOKEN (read only, stored on the server for
+# deploy-key lookups), SUPABASE_STAGING_DB_URL, ANTHROPIC_API_KEY, TELEGRAM_BOT_TOKEN.
+# Spending guard: scripts/hcloud.py refuses any server above APC_MAX_MONTHLY_EUR (approved: ~6 EUR).
+# Deploying does NOT start the challenge; the worker idles until the challenge is active.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+concurrency: {group: staging-deploy, cancel-in-progress: false}
+jobs:
+  deploy:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'deploy-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+      APC_MAX_MONTHLY_EUR: "6.50"
+      APC_SERVER_TYPES: cx23
+      KEY_NAME: apc-deploy-${{ github.run_id }}
+      SUPABASE_PROJECT_URL: https://xwvfujywfaxbbutokvfa.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets are present
+        env:
+          R: ${{ secrets.HCLOUD_READ_TOKEN }}
+          D: ${{ secrets.SUPABASE_STAGING_DB_URL }}
+          A: ${{ secrets.ANTHROPIC_API_KEY }}
+          T: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$HCLOUD_TOKEN" ] || missing="$missing HCLOUD_TOKEN"
+          [ -n "$R" ] || missing="$missing HCLOUD_READ_TOKEN"
+          [ -n "$D" ] || missing="$missing SUPABASE_STAGING_DB_URL"
+          [ -n "$A" ] || missing="$missing ANTHROPIC_API_KEY"
+          [ -n "$T" ] || missing="$missing TELEGRAM_BOT_TOKEN"
+          [ -z "$missing" ] || { echo "Missing repository secrets:$missing"; exit 1; }
+
+      - name: Short-lived deploy key
+        run: |
+          ssh-keygen -q -t ed25519 -N '' -C "$KEY_NAME" -f ~/deploy_key
+          python3 scripts/hcloud.py add-key "$KEY_NAME" ~/deploy_key.pub
+
+      - name: Find or create the server
+        id: server
+        run: python3 scripts/hcloud.py ensure-server "$KEY_NAME"
+
+      - name: Wait for SSH
+        env: {IP: "${{ steps.server.outputs.ip }}"}
+        run: |
+          mkdir -p ~/.ssh
+          for i in $(seq 1 40); do
+            if ssh -i ~/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 -o BatchMode=yes root@"$IP" true 2>/dev/null; then exit 0; fi
+            sleep 6
+          done
+          echo "SSH did not come up"; exit 1
+
+      - name: Prepare the server (idempotent)
+        env:
+          IP: ${{ steps.server.outputs.ip }}
+          HCLOUD_READ_TOKEN: ${{ secrets.HCLOUD_READ_TOKEN }}
+        run: |
+          ssh -i ~/deploy_key root@"$IP" 'cloud-init status --wait >/dev/null 2>&1 || true'
+          { printf 'export HCLOUD_READ_TOKEN=%q\n' "$HCLOUD_READ_TOKEN"; cat deploy/server/setup.sh; } \
+            | ssh -i ~/deploy_key root@"$IP" 'bash -s'
+          ssh -i ~/deploy_key root@"$IP" 'test -x /usr/local/sbin/apc-authorized-keys && docker --version'
+
+      - name: Database login role for the server (rotated every deploy)
+        id: db
+        env: {SUPABASE_STAGING_DB_URL: "${{ secrets.SUPABASE_STAGING_DB_URL }}"}
+        run: |
+          sudo apt-get install -y -q postgresql-client >/dev/null
+          PW=$(openssl rand -hex 24); echo "::add-mask::$PW"
+          psql "$SUPABASE_STAGING_DB_URL" -v ON_ERROR_STOP=1 -q -v pw="$PW" <<'SQL'
+          select format('create role apc_service login') as stmt
+           where not exists (select 1 from pg_roles where rolname = 'apc_service') \gexec
+          alter role apc_service login password :'pw' connection limit 20;
+          grant apc_app to apc_service;
+          SQL
+          URL=$(PW="$PW" python3 - <<'PY'
+          import os, urllib.parse as u
+          p = u.urlsplit(os.environ["SUPABASE_STAGING_DB_URL"])
+          user = p.username or "postgres"
+          new_user = "apc_service" + (user[user.index("."):] if "." in user else "")
+          host = p.hostname + (f":{p.port}" if p.port else "")
+          print(u.urlunsplit((p.scheme, f"{new_user}:{u.quote(os.environ['PW'], safe='')}@{host}", p.path, p.query, "")))
+          PY
+          )
+          echo "::add-mask::$URL"
+          psql "$URL" -v ON_ERROR_STOP=1 -tAc "set role apc_app; select 'apc_service can act as apc_app'"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Copy the code
+        env: {IP: "${{ steps.server.outputs.ip }}"}
+        run: |
+          git archive --format=tar HEAD | ssh -i ~/deploy_key root@"$IP" \
+            'install -d -m 750 /opt/apc && cd /opt/apc && find . -mindepth 1 -maxdepth 1 ! -name deploy -exec rm -rf {} + ; tar -xf -'
+
+      - name: Write the server's .env (stays on the server, chmod 600)
+        env:
+          IP: ${{ steps.server.outputs.ip }}
+          DATABASE_URL: ${{ steps.db.outputs.url }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_USER_ID: ${{ vars.TELEGRAM_OWNER_USER_ID || '613503399' }}
+        run: |
+          DOMAIN="$(echo "$IP" | tr . -).sslip.io"
+          WH=$(openssl rand -hex 32); echo "::add-mask::$WH"
+          echo "WEBHOOK_SECRET=$WH" >> "$GITHUB_ENV"
+          echo "APC_API_DOMAIN=$DOMAIN" >> "$GITHUB_ENV"
+          {
+            echo "APC_API_DOMAIN=$DOMAIN"
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "APC_ASSUME_ROLE=true"
+            echo "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY"
+            echo "APC_API_TOKENS="
+            echo "SUPABASE_URL=$SUPABASE_PROJECT_URL"
+            echo "APC_DASHBOARD_ORIGINS="
+            echo "TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN"
+            echo "TELEGRAM_WEBHOOK_SECRET=$WH"
+            echo "TELEGRAM_OWNER_USER_ID=$TELEGRAM_OWNER_USER_ID"
+            echo "APC_SANDBOX_IMAGE=apc-agent-sandbox:latest"
+          } | ssh -i ~/deploy_key root@"$IP" 'umask 077; cat > /opt/apc/deploy/server/.env'
+
+      - name: Build and start
+        env: {IP: "${{ steps.server.outputs.ip }}"}
+        run: ssh -i ~/deploy_key root@"$IP" 'cd /opt/apc && bash deploy/server/deploy.sh'
+
+      - name: Health check over HTTPS
+        run: |
+          for i in $(seq 1 36); do
+            if curl -fsS --max-time 5 "https://$APC_API_DOMAIN/health"; then echo; echo "API is up at https://$APC_API_DOMAIN"; exit 0; fi
+            sleep 5
+          done
+          echo "API did not answer over HTTPS"; exit 1
+
+      - name: Point Telegram buttons at the server
+        env: {TELEGRAM_BOT_TOKEN: "${{ secrets.TELEGRAM_BOT_TOKEN }}"}
+        run: |
+          curl -fsS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
+            --data-urlencode "url=https://$APC_API_DOMAIN/telegram/webhook" \
+            --data-urlencode "secret_token=$WEBHOOK_SECRET" \
+            --data-urlencode 'allowed_updates=["callback_query","message"]' | python3 -c 'import json,sys; r=json.load(sys.stdin); print("setWebhook:", r.get("ok"), r.get("description")); sys.exit(0 if r.get("ok") else 1)'
+
+      - name: Status
+        env: {IP: "${{ steps.server.outputs.ip }}"}
+        run: ssh -i ~/deploy_key root@"$IP" 'cd /opt/apc/deploy/server && docker compose ps && docker compose logs --tail 20 worker' | grep -v -iE 'key|token|secret|password' || true
+
+      - name: Remove the deploy key
+        if: always()
+        run: python3 scripts/hcloud.py delete-key "$KEY_NAME" || true
