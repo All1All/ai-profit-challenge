@@ -15,6 +15,7 @@ services:
 
   worker:
     image: apc-platform:local
+    pull_policy: never              # built by the api service (deploy.sh builds first)
     command: ["python", "-m", "apc.worker"]
     env_file: .env
     environment:
@@ -30,8 +31,8 @@ services:
 
   # The worker never sees the Docker socket itself: only container, exec, network, volume and image calls pass.
   docker-proxy:
-    image: tecnativa/docker-socket-proxy:v0.3.0
-    environment: {CONTAINERS: 1, EXEC: 1, NETWORKS: 1, VOLUMES: 1, IMAGES: 1, POST: 1, INFO: 0, BUILD: 0, SWARM: 0, SECRETS: 0, AUTH: 0}
+    image: tecnativa/docker-socket-proxy:0.3.0
+    environment: {DISABLE_IPV6: 1, CONTAINERS: 1, EXEC: 1, NETWORKS: 1, VOLUMES: 1, IMAGES: 1, POST: 1, INFO: 0, BUILD: 0, SWARM: 0, SECRETS: 0, AUTH: 0}
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
     restart: unless-stopped
     networks: [dockerapi]

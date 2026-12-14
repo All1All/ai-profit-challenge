@@ -46,6 +46,7 @@ CONF
     echo "WARNING: deploy-key lookup returned nothing; keeping /root/.ssh/authorized_keys" >&2
   fi
 fi
-install -d -m 755 /var/lib/apc/proxy
+# Proxy configs are written by the worker (uid 10010 in the platform image) and read by squid.
+install -d -m 755 -o 10010 -g 10010 /var/lib/apc/proxy
 install -d -m 750 /opt/apc
 echo "Server ready. Next: copy the repository to /opt/apc, create deploy/server/.env, then run deploy/server/deploy.sh"
