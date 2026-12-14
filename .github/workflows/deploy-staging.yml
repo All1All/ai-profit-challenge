@@ -5,7 +5,8 @@ name: deploy-staging
 #
 # Secrets: HCLOUD_TOKEN (read & write), HCLOUD_READ_TOKEN (read only, stored on the server for
 # deploy-key lookups), SUPABASE_STAGING_DB_URL, ANTHROPIC_API_KEY, TELEGRAM_BOT_TOKEN.
-# Spending guard: scripts/hcloud.py refuses any server above APC_MAX_MONTHLY_EUR (approved: ~6 EUR).
+# Spending guard: scripts/hcloud.py refuses any server above APC_MAX_MONTHLY_EUR (approved: ~6 EUR),
+# except the owner-approved trial-only fallback (cpx22) when cx23 is unavailable.
 # Deploying does NOT start the challenge; the worker idles until the challenge is active.
 on:
   workflow_dispatch:
@@ -21,6 +22,10 @@ jobs:
       HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
       APC_MAX_MONTHLY_EUR: "6.50"
       APC_SERVER_TYPES: cx23
+      # Owner decision 2026-12-14: if cx23 cannot be ordered, cpx22 (~EUR 20/month, billed hourly)
+      # may be used for the 24h trial only, then deleted with workflow destroy-staging.
+      APC_TRIAL_FALLBACK_TYPES: cpx22
+      APC_TRIAL_FALLBACK_MAX_EUR: "21"
       KEY_NAME: apc-deploy-${{ github.run_id }}
       SUPABASE_PROJECT_URL: https://xwvfujywfaxbbutokvfa.supabase.co
     steps:
@@ -150,6 +155,10 @@ jobs:
       - name: Status
         env: {IP: "${{ steps.server.outputs.ip }}"}
         run: ssh -i ~/deploy_key root@"$IP" 'cd /opt/apc/deploy/server && docker compose ps && docker compose logs --tail 20 worker' | grep -v -iE 'key|token|secret|password' || true
+
+      - name: Trial-only reminder
+        if: steps.server.outputs.trial_only == 'true'
+        run: echo "::warning::This server (${{ steps.server.outputs.server_type }}) is TRIAL ONLY. Delete it after the 24h trial with workflow destroy-staging."
 
       - name: Remove the deploy key
         if: always()

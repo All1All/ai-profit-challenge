@@ -1,0 +1,21 @@
+name: destroy-staging
+# Deletes the Hetzner staging server (billing stops within the hour). Data lives in Supabase,
+# so nothing is lost except the server itself. Telegram buttons stop working until the next deploy.
+# Runs: manually, or when the label "destroy-staging" is added to a pull request (remove it after).
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+concurrency: {group: staging-deploy, cancel-in-progress: false}
+jobs:
+  destroy:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'destroy-staging'
+    runs-on: ubuntu-latest
+    env:
+      HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stop Telegram from calling the deleted server
+        env: {TELEGRAM_BOT_TOKEN: "${{ secrets.TELEGRAM_BOT_TOKEN }}"}
+        run: '[ -z "$TELEGRAM_BOT_TOKEN" ] || curl -fsS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/deleteWebhook" >/dev/null'
+      - run: python3 scripts/hcloud.py delete-server

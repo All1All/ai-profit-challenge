@@ -8,8 +8,13 @@ Commands
                                prints ip=... and created=true|false (also to $GITHUB_OUTPUT)
   plan                         show which server type/location would be chosen, change nothing
 
+  delete-server                delete the staging server (and its primary IP)
+
 Spending guard: a server is created only if its monthly list price plus the primary IPv4
 is at most APC_MAX_MONTHLY_EUR (default 6.50, the amount the owner approved). Otherwise it stops.
+Trial fallback (owner decision 2026-12-14): only when no APC_SERVER_TYPES entry fits, a type from
+APC_TRIAL_FALLBACK_TYPES may be used up to APC_TRIAL_FALLBACK_MAX_EUR; the server is then labelled
+apc-trial-only=true and must be deleted after the 24h trial (delete-server).
 Env: HCLOUD_TOKEN (read & write), APC_SERVER_TYPES (default cx23), APC_LOCATIONS (default fsn1,nbg1,hel1)
 """
 from __future__ import annotations
@@ -67,11 +72,26 @@ def delete_key(name: str) -> None:
         call("DELETE", f"/ssh_keys/{key['id']}")
 
 
-def choose() -> tuple[str, str, float]:
-    budget = float(os.environ.get("APC_MAX_MONTHLY_EUR", "6.50"))
-    types = [t.strip() for t in os.environ.get("APC_SERVER_TYPES", "cx23").split(",") if t.strip()]
-    locations = [l.strip() for l in os.environ.get("APC_LOCATIONS", "fsn1,nbg1,hel1").split(",") if l.strip()]
-    seen = []
+def _list(var: str, default: str) -> list[str]:
+    return [t.strip() for t in os.environ.get(var, default).split(",") if t.strip()]
+
+
+def choose() -> tuple[str, str, float, bool]:
+    """Returns (type, location, monthly EUR, trial_only)."""
+    seen: list[str] = []
+    found = _pick(_list("APC_SERVER_TYPES", "cx23"), float(os.environ.get("APC_MAX_MONTHLY_EUR", "6.50")), seen)
+    if found:
+        return (*found, False)
+    fallback = _list("APC_TRIAL_FALLBACK_TYPES", "")
+    if fallback:
+        found = _pick(fallback, float(os.environ.get("APC_TRIAL_FALLBACK_MAX_EUR", "0")), seen)
+        if found:
+            return (*found, True)
+    raise SystemExit("No server type fits the approved budget right now:\n  " + "\n  ".join(seen))
+
+
+def _pick(types: list[str], budget: float, seen: list[str]) -> tuple[str, str, float] | None:
+    locations = _list("APC_LOCATIONS", "fsn1,nbg1,hel1")
     for name in types:
         found = call("GET", f"/server_types?name={name}")["server_types"]
         if not found:
@@ -93,7 +113,7 @@ def choose() -> tuple[str, str, float]:
                 seen.append(f"{name}@{loc}: EUR {monthly:.2f}/month is over the approved EUR {budget:.2f}")
                 continue
             return name, loc, monthly
-    raise SystemExit("No server type fits the approved budget right now:\n  " + "\n  ".join(seen))
+    return None
 
 
 def ensure_server(key_name: str) -> None:
@@ -102,22 +122,36 @@ def ensure_server(key_name: str) -> None:
         s = servers[0]
         if s["status"] == "off":
             call("POST", f"/servers/{s['id']}/actions/poweron")
-        output(ip=s["public_net"]["ipv4"]["ip"], created="false", server_type=s["server_type"]["name"])
+        output(ip=s["public_net"]["ipv4"]["ip"], created="false", server_type=s["server_type"]["name"],
+               trial_only=s.get("labels", {}).get("apc-trial-only", "false"))
         return
-    name, loc, monthly = choose()
-    print(f"Creating {SERVER_NAME}: {name} in {loc}, about EUR {monthly:.2f}/month excl. VAT (billed hourly)")
+    name, loc, monthly, trial_only = choose()
+    print(f"Creating {SERVER_NAME}: {name} in {loc}, about EUR {monthly:.2f}/month excl. VAT (billed hourly)"
+          + (" - TRIAL ONLY, delete after the 24h trial" if trial_only else ""))
+    labels = {"apc-role": "staging", **({"apc-trial-only": "true"} if trial_only else {})}
     res = call("POST", "/servers", {
         "name": SERVER_NAME, "server_type": name, "location": loc, "image": "ubuntu-24.04",
-        "ssh_keys": [key_name], "labels": {"apc-role": "staging"},
+        "ssh_keys": [key_name], "labels": labels,
         "public_net": {"enable_ipv4": True, "enable_ipv6": True}, "start_after_create": True})
     sid = res["server"]["id"]
     for _ in range(60):
         s = call("GET", f"/servers/{sid}")["server"]
         if s["status"] == "running":
-            output(ip=s["public_net"]["ipv4"]["ip"], created="true", server_type=name)
+            output(ip=s["public_net"]["ipv4"]["ip"], created="true", server_type=name,
+                   trial_only=str(trial_only).lower())
             return
         time.sleep(5)
     raise SystemExit("Server did not reach 'running' within 5 minutes")
+
+
+def delete_server() -> None:
+    servers = call("GET", "/servers?label_selector=apc-role=staging")["servers"]
+    if not servers:
+        print("No staging server to delete")
+        return
+    for s in servers:
+        call("DELETE", f"/servers/{s['id']}")  # primary IPs created with the server are auto-deleted
+        print(f"Deleted {s['name']} ({s['server_type']['name']})")
 
 
 def main(argv: list[str]) -> None:
@@ -128,9 +162,11 @@ def main(argv: list[str]) -> None:
         delete_key(argv[2])
     elif cmd == "ensure-server":
         ensure_server(argv[2])
+    elif cmd == "delete-server":
+        delete_server()
     elif cmd == "plan":
-        name, loc, monthly = choose()
-        print(f"Would create {name} in {loc}: EUR {monthly:.2f}/month excl. VAT")
+        name, loc, monthly, trial_only = choose()
+        print(f"Would create {name} in {loc}: EUR {monthly:.2f}/month excl. VAT" + (" (trial only)" if trial_only else ""))
     else:
         raise SystemExit(__doc__)
 
