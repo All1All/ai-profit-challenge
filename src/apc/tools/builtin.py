@@ -13,7 +13,8 @@ from apc.tools.base import ToolContext, ToolResult, ToolSpec, schema
 S = {"type": "string"}
 NS = {"type": ["string", "null"]}
 I = lambda lo, hi: {"type": "integer", "minimum": lo, "maximum": hi}  # noqa: E731
-MARKET = {"type": "string", "enum": ["SA", "GLOBAL", "BOTH"]}
+MARKET = {"type": "string", "enum": ["SA", "GLOBAL", "BOTH"],
+          "description": "SA = Saudi Arabia (KSA), GLOBAL = worldwide, BOTH = Saudi Arabia and worldwide"}
 
 
 def _rows(ctx: ToolContext, sql: str, args: tuple) -> list[dict[str, Any]]:
