@@ -165,9 +165,10 @@ jobs:
             --data-urlencode "secret_token=$WEBHOOK_SECRET" \
             --data-urlencode 'allowed_updates=["callback_query","message"]' | python3 -c 'import json,sys; r=json.load(sys.stdin); print("setWebhook:", r.get("ok"), r.get("description")); sys.exit(0 if r.get("ok") else 1)'
 
-      - name: Status
+      - name: Status (also on failure)
+        if: always() && steps.server.outputs.ip != ''
         env: {IP: "${{ steps.server.outputs.ip }}"}
-        run: ssh -i ~/deploy_key root@"$IP" 'cd /opt/apc/deploy/server && docker compose ps && docker compose logs --tail 20 worker' | grep -v -iE 'key|token|secret|password' || true
+        run: ssh -i ~/deploy_key root@"$IP" 'cd /opt/apc/deploy/server && docker compose ps -a && docker compose logs --no-color --tail 40 api worker' | grep -v -iE 'key|token|secret|password|postgresql://' || true
 
       - name: Trial-only reminder
         if: steps.server.outputs.trial_only == 'true'
