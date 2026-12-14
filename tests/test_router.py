@@ -78,3 +78,37 @@ def test_server_side_fallback_served_by_other_model_is_marked(database, seeded):
     router = ModelRouter(load_config(), database, {"anthropic": FakeProvider([resp])})
     router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
     assert scalar(database, "select outcome || ':' || model_id from model_usage") == "fallback:claude-opus-4-8"
+
+
+def _set_trial(database, seeded, **trial):
+    import json
+    with database.admin() as c:
+        c.execute("update challenges set settings = settings || jsonb_build_object('trial', %s::jsonb) "
+                  "where id = (select challenge_id from agents where id = %s)", (json.dumps(trial), seeded.agents["A"]))
+
+
+def test_trial_caps_per_agent_and_total(database, seeded):
+    _set_trial(database, seeded, start="2000-01-01T00:00:00Z", end="2999-01-01T00:00:00Z", per_agent_usd=2, total_usd=3)
+    with database.admin() as c:
+        c.execute("update budgets set daily_model_cap_usd = 10")
+        c.execute("insert into model_usage(agent_id,route,provider,model_id,cost_usd,outcome) "
+                  "values (%s,'worker','anthropic','claude-sonnet-5-5',2.00,'success')", (seeded.agents["A"],))
+    fake = FakeProvider([text_reply("ok")])
+    router = ModelRouter(load_config(), database, {"anthropic": fake})
+    with pytest.raises(BudgetBlocked, match="agent spent"):
+        router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+    router.call(agent_id=seeded.agents["B"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+    with database.admin() as c:
+        c.execute("insert into model_usage(agent_id,route,provider,model_id,cost_usd,outcome) "
+                  "values (%s,'worker','anthropic','claude-sonnet-5-5',1.00,'success')", (seeded.agents["C"],))
+    with pytest.raises(BudgetBlocked, match="all agents spent"):
+        router.call(agent_id=seeded.agents["B"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+
+
+def test_trial_window_end_blocks_calls(database, seeded):
+    _set_trial(database, seeded, start="2000-01-01T00:00:00Z", end="2001-01-01T00:00:00Z", per_agent_usd=2, total_usd=6)
+    fake = FakeProvider([text_reply("never")])
+    router = ModelRouter(load_config(), database, {"anthropic": fake})
+    with pytest.raises(BudgetBlocked, match="ended"):
+        router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+    assert fake.requests == []

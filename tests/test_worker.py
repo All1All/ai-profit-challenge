@@ -93,3 +93,11 @@ def test_stop_ends_the_loop(database, seeded):
     _, w = worker(database)
     w.stop.set()
     assert w.cycle(NOW).ran == []
+
+
+def test_nothing_runs_after_the_challenge_window(database, seeded):
+    add_task(database, seeded, "A")
+    with database.admin() as c:
+        c.execute("update challenges set starts_at=%s, ends_at=%s", (NOW - timedelta(days=2), NOW - timedelta(hours=1)))
+    fake, w = worker(database)
+    assert w.cycle(NOW).ran == [] and fake.requests == []

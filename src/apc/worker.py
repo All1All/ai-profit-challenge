@@ -50,7 +50,7 @@ class Worker:
 
     def _challenge(self) -> dict[str, Any] | None:
         with self.db.session(self.db.system_principal()) as c:
-            return c.execute("select id, status from challenges order by created_at desc limit 1").fetchone()
+            return c.execute("select id, status, starts_at, ends_at from challenges order by created_at desc limit 1").fetchone()
 
     def _agents(self, challenge_id) -> list[dict[str, Any]]:
         with self.db.session(self.db.system_principal()) as c:
@@ -68,6 +68,8 @@ class Worker:
             self._last_periodic = now
         if ch["status"] not in RUNNING:
             return out
+        if (ch.get("starts_at") and now < ch["starts_at"]) or (ch["status"] == "active" and ch.get("ends_at") and now >= ch["ends_at"]):
+            return out          # outside the challenge window: agents do not run
         for a in self._agents(ch["id"]):
             if self.stop.is_set():
                 break

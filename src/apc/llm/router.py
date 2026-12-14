@@ -86,6 +86,33 @@ class ModelRouter:
             return bool(c.execute("select agent_has_permission(%s, %s, 'action', 1::smallint) as ok",
                                   (str(agent_id), f"model:{route.name}")).fetchone()["ok"])
 
+    def _check_trial_caps(self, agent_id, task_id, route: Route) -> None:
+        """Owner-set spending window (challenges.settings.trial): hard caps on model spend since `start`,
+        per agent and for the whole challenge, and no calls after `end`."""
+        with self.db.session(self._system) as c:
+            row = c.execute(
+                "select c.id as challenge_id, c.settings->'trial' as trial from agents a "
+                "join challenges c on c.id = a.challenge_id where a.id = %s", (str(agent_id),)).fetchone()
+            trial = row["trial"] if row else None
+            if not trial:
+                return
+            sums = c.execute(
+                "select coalesce(sum(u.cost_usd) filter (where u.agent_id = %s), 0) as agent_spent, "
+                "coalesce(sum(u.cost_usd), 0) as total_spent, now() > %s::timestamptz as ended "
+                "from model_usage u join agents a on a.id = u.agent_id "
+                "where a.challenge_id = %s and u.created_at >= %s::timestamptz",
+                (str(agent_id), trial["end"], row["challenge_id"], trial["start"])).fetchone()
+        reason = None
+        if sums["ended"]:
+            reason = ("trial_ended", f"trial window ended at {trial['end']}")
+        elif Decimal(sums["agent_spent"]) >= Decimal(str(trial["per_agent_usd"])):
+            reason = ("trial_agent_cap", f"trial cap reached: agent spent {sums['agent_spent']} of {trial['per_agent_usd']} USD")
+        elif Decimal(sums["total_spent"]) >= Decimal(str(trial["total_usd"])):
+            reason = ("trial_total_cap", f"trial cap reached: all agents spent {sums['total_spent']} of {trial['total_usd']} USD")
+        if reason:
+            self._record(agent_id, task_id, route, route.model, "none", Usage(), Decimal(0), None, "budget_blocked", reason[0])
+            raise BudgetBlocked(reason[1])
+
     # ------------------------------------------------------------------ public
     def call(self, *, agent_id: UUID | str, route: str, system: str, messages: list[dict[str, Any]],
              tools: list[dict[str, Any]] | None = None, server_tools: list[dict[str, Any]] | None = None,
@@ -98,6 +125,7 @@ class ModelRouter:
             self._record(agent_id, task_id, r, r.model, "none", Usage(), Decimal(0), None, "budget_blocked", "budget_exhausted")
             raise BudgetExhausted(f"budget exhausted: available {agent.budget_available_usd} USD "
                                   "(model costs are paid from the agent budget)")
+        self._check_trial_caps(agent_id, task_id, r)
         spent = self.spend_today(agent_id)
         if spent >= agent.daily_cap_usd:
             self._record(agent_id, task_id, r, r.model, "none", Usage(), Decimal(0), None, "budget_blocked", "daily_cap")
