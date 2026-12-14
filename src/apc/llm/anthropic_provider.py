@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import anthropic
 
+from apc.llm.strict_schema import prepare_tools
 from apc.llm.types import LLMRequest, LLMResponse, ProviderError, Usage
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -34,7 +35,7 @@ class AnthropicProvider:
             "output_config": {"effort": request.effort},
             "cache_control": {"type": "ephemeral"},
         }
-        tools = [{**t, "strict": True} for t in request.tools] + list(request.server_tools)
+        tools = prepare_tools(list(request.tools)) + list(request.server_tools)
         if tools:
             params["tools"] = tools
         betas: list[str] = []
