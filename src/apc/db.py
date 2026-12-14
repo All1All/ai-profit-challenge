@@ -23,9 +23,14 @@ class Database:
         self.dsn = dsn or os.environ["DATABASE_URL"]
         self.assume_role = assume_role
 
+    def _connect(self) -> psycopg.Connection:
+        # prepare_threshold=None: no server-side prepared statements, which the Supabase pooler in
+        # transaction mode (port 6543) cannot keep across pooled backends (DuplicatePreparedStatement).
+        return psycopg.connect(self.dsn, row_factory=dict_row, prepare_threshold=None)
+
     @contextmanager
     def session(self, principal_id: UUID | str) -> Iterator[psycopg.Connection]:
-        with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+        with self._connect() as conn:
             with conn.transaction():
                 if self.assume_role:
                     conn.execute("set local role apc_app")
@@ -35,14 +40,14 @@ class Database:
     @contextmanager
     def admin(self) -> Iterator[psycopg.Connection]:
         """Owner connection (bypasses RLS). Only for migrations and seeding."""
-        with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+        with self._connect() as conn:
             with conn.transaction():
                 yield conn
 
     @contextmanager
     def _service(self) -> Iterator[psycopg.Connection]:
         """Connection as apc_app with no principal yet: only for the 0019 lookup functions."""
-        with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+        with self._connect() as conn:
             with conn.transaction():
                 if self.assume_role:
                     conn.execute("set local role apc_app")

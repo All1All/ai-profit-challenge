@@ -29,3 +29,9 @@ def test_lookup_functions_are_closed_to_public(db):
         raise AssertionError("outsider could call system_principal_id()")
     except psycopg.errors.InsufficientPrivilege:
         pass
+
+
+def test_connections_never_use_server_side_prepared_statements(ids):
+    database = Database(_dsn_for(TEST_DB), assume_role=True)
+    with database._connect() as conn:
+        assert conn.prepare_threshold is None
