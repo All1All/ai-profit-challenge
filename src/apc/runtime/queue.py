@@ -42,3 +42,16 @@ class TaskQueue:
                 c.execute("update tasks set status=%s, blocked_reason=%s, result=%s::jsonb, locked_by=null, locked_at=null, "
                           "finished_at = case when %s in ('done','failed','cancelled') then now() end where id=%s",
                           (status, blocked_reason, json.dumps(result or {}, default=str), status, str(task_id)))
+
+    def requeue_stale(self, older_than_seconds: int) -> int:
+        """Tasks left 'running' by a crashed or restarted worker go back to the queue (or fail when
+        out of attempts). Returns how many were recovered."""
+        with self.db.session(self._system) as c:
+            rows = c.execute(
+                """update tasks set status = case when attempts < max_attempts then 'queued' else 'failed' end,
+                          finished_at = case when attempts < max_attempts then null else now() end,
+                          locked_by = null, locked_at = null,
+                          result = coalesce(result, '{}'::jsonb) || jsonb_build_object('recovered_from', locked_by)
+                   where status = 'running' and locked_at < now() - make_interval(secs => %s)
+                   returning id""", (older_than_seconds,)).fetchall()
+        return len(rows)

@@ -48,3 +48,10 @@ jobs:
       - run: docker build -t apc-agent-sandbox:latest -f deploy/sandbox/agent.Dockerfile deploy/sandbox
       - run: docker pull ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
       - run: pytest -q tests/docker -rs
+      - name: Build the server platform image
+        run: docker build -t apc-platform:ci -f deploy/server/platform.Dockerfile .
+      - name: Platform image answers /health
+        run: |
+          docker run -d --name apc-api-smoke -p 8000:8000 -e DATABASE_URL=postgresql://unused@127.0.0.1/none apc-platform:ci
+          for i in $(seq 1 20); do curl -fsS localhost:8000/health && exit 0; sleep 1; done
+          docker logs apc-api-smoke; exit 1

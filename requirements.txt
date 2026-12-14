@@ -1,0 +1,8 @@
+anthropic>=2.20
+psycopg[binary]>=3.2
+pyyaml>=6
+jsonschema>=4.23
+fastapi>=0.168
+httpx>=0.29
+pyjwt[crypto]>=2.15
+uvicorn>=0.40
