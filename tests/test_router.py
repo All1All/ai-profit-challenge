@@ -112,3 +112,25 @@ def test_trial_window_end_blocks_calls(database, seeded):
     with pytest.raises(BudgetBlocked, match="ended"):
         router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
     assert fake.requests == []
+
+
+def test_max_tokens_shrinks_so_one_call_cannot_overshoot_the_cap(database, seeded):
+    with database.admin() as c:   # daily cap 1.50, 1.45 already spent -> 0.05 headroom
+        c.execute("insert into model_usage(agent_id,route,provider,model_id,cost_usd,outcome) "
+                  "values (%s,'worker','anthropic','claude-sonnet-5-5',1.45,'success')", (seeded.agents["A"],))
+    fake = FakeProvider([text_reply("ok")])
+    router = ModelRouter(load_config(), database, {"anthropic": fake})
+    router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+    sent = fake.requests[0].max_tokens
+    assert 1024 <= sent < 16000 and sent * 10 / 1_000_000 <= 0.05
+
+
+def test_too_little_headroom_blocks_before_calling(database, seeded):
+    with database.admin() as c:
+        c.execute("insert into model_usage(agent_id,route,provider,model_id,cost_usd,outcome) "
+                  "values (%s,'worker','anthropic','claude-sonnet-5-5',1.495,'success')", (seeded.agents["A"],))
+    fake = FakeProvider([text_reply("never")])
+    router = ModelRouter(load_config(), database, {"anthropic": fake})
+    with pytest.raises(BudgetBlocked, match="not enough"):
+        router.call(agent_id=seeded.agents["A"], route="worker", system="s", messages=[{"role": "user", "content": "x"}])
+    assert fake.requests == []
