@@ -100,8 +100,7 @@ def create_app(db: Database, auth: TokenAuth, bot: ApprovalBot | None = None,
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        with db.admin() as c:
-            c.execute("select 1")
+        db.ping()
         return {"status": "ok"}
 
     @app.get("/v1/me")
