@@ -50,8 +50,10 @@ jobs:
       - run: pytest -q tests/docker -rs
       - name: Build the server platform image
         run: docker build -t apc-platform:ci -f deploy/server/platform.Dockerfile .
-      - name: Platform image answers /health
+      - name: Platform image answers /health (checks its database connection)
         run: |
-          docker run -d --name apc-api-smoke -p 8000:8000 -e DATABASE_URL=postgresql://unused@127.0.0.1/none apc-platform:ci
+          docker network create smoke
+          docker run -d --name smoke-db --network smoke -e POSTGRES_PASSWORD=smoke postgres:17
+          docker run -d --name apc-api-smoke --network smoke -p 8000:8000 -e DATABASE_URL=postgresql://postgres:smoke@smoke-db:5432/postgres apc-platform:ci
           for i in $(seq 1 20); do curl -fsS localhost:8000/health && exit 0; sleep 1; done
           docker logs apc-api-smoke; exit 1
