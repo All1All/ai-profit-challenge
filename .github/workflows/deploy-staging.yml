@@ -75,19 +75,29 @@ jobs:
             | ssh -i ~/deploy_key root@"$IP" 'bash -s'
           ssh -i ~/deploy_key root@"$IP" 'test -x /usr/local/sbin/apc-authorized-keys && docker --version'
 
-      - name: Database login role for the server (rotated every deploy)
+      - name: Database login role for the server
         id: db
-        env: {SUPABASE_STAGING_DB_URL: "${{ secrets.SUPABASE_STAGING_DB_URL }}"}
+        # The Supabase pooler caches role passwords, so the password is set once and then reused from
+        # the server's .env. It is only (re)set when the server has none that works.
+        env:
+          IP: ${{ steps.server.outputs.ip }}
+          SUPABASE_STAGING_DB_URL: ${{ secrets.SUPABASE_STAGING_DB_URL }}
         run: |
           sudo apt-get install -y -q postgresql-client >/dev/null
-          PW=$(openssl rand -hex 24); echo "::add-mask::$PW"
-          psql "$SUPABASE_STAGING_DB_URL" -v ON_ERROR_STOP=1 -q -v pw="$PW" <<'SQL'
+          check() { psql "$1" -v ON_ERROR_STOP=1 -tAc "set role apc_app; select 1" >/dev/null 2>&1; }
+          URL=$(ssh -i ~/deploy_key root@"$IP" "sed -n 's/^DATABASE_URL=//p' /opt/apc/deploy/server/.env 2>/dev/null" || true)
+          [ -z "$URL" ] || echo "::add-mask::$URL"
+          if [ -n "$URL" ] && check "$URL"; then
+            echo "Reusing the server's existing database login"
+          else
+            PW=$(openssl rand -hex 24); echo "::add-mask::$PW"
+            psql "$SUPABASE_STAGING_DB_URL" -v ON_ERROR_STOP=1 -q -v pw="$PW" <<'SQL'
           select format('create role apc_service login') as stmt
            where not exists (select 1 from pg_roles where rolname = 'apc_service') \gexec
           alter role apc_service login password :'pw' connection limit 20;
           grant apc_app to apc_service;
           SQL
-          URL=$(PW="$PW" python3 - <<'PY'
+            URL=$(PW="$PW" python3 - <<'PY'
           import os, urllib.parse as u
           p = u.urlsplit(os.environ["SUPABASE_STAGING_DB_URL"])
           user = p.username or "postgres"
@@ -96,8 +106,11 @@ jobs:
           print(u.urlunsplit((p.scheme, f"{new_user}:{u.quote(os.environ['PW'], safe='')}@{host}", p.path, p.query, "")))
           PY
           )
-          echo "::add-mask::$URL"
-          psql "$URL" -v ON_ERROR_STOP=1 -tAc "set role apc_app; select 'apc_service can act as apc_app'"
+            echo "::add-mask::$URL"
+            ok=""
+            for i in $(seq 1 24); do if check "$URL"; then ok=1; break; fi; sleep 10; done
+            [ -n "$ok" ] || { echo "apc_service cannot log in through the pooler yet (password cache)"; exit 1; }
+          fi
           echo "url=$URL" >> "$GITHUB_OUTPUT"
 
       - name: Copy the code
