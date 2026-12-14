@@ -48,7 +48,7 @@
 | 7 | مراقبة كل ساعة وتنبيهات تيليجرام بالعربي (ترحيل 0016) | ✓ 8 اختبارات + تشغيل على staging (0 مشاكل) | `src/apc/ops/health.py`, `scripts/monitor.py`, `.github/workflows/monitor.yml` |
 | 7 | حماية عمل المالك وتوجيه A وB بعيداً عن مجاله (D-041، ترحيل 0017) | ✓ 6 اختبارات | `db/migrations/0017_owner_protection.sql`, `db/tests/test_owner_protection.py` |
 | 7 | العامل الدائم (worker): مهمة لكل وكيل نشط، استرجاع المهام العالقة، صندوق معزول لكل وكيل | ✓ 7 اختبارات + 3 اختبارات Docker + تشغيل محلي كامل (أُنشئت صناديق A وB وC على شبكات داخلية) | `src/apc/worker.py`, `src/apc/sandbox/manager.py` |
-| 7 | حزمة الخادم ونشر staging على Hetzner (D-042) | ✓ الصورة تُبنى و/health يعمل محلياً وفي CI؛ النشر الفعلي ينتظر حساب Hetzner والمفتاحين | `deploy/server/`, `.github/workflows/deploy-staging.yml`, `scripts/hcloud.py` |
+| 7 | حزمة الخادم ونشر staging على Hetzner (D-042) | ✓ منشور على Hetzner (cpx22، للتجربة فقط) منذ 2026-12-14: https://2-31-192-17.sslip.io/health يعمل، وأزرار تيليجرام موصولة. المسابقة لم تبدأ (draft) | `deploy/server/`, `.github/workflows/deploy-staging.yml`, `scripts/hcloud.py` |
 | 7 | قائمة جاهزية الإنتاج | ✓ أُرسلت للمالك للموافقة | Claude Doc |
 | 8 | الإطلاق | ○ ينتظر موافقة المالك على قائمة الجاهزية | — |
 
