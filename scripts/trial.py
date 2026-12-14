@@ -36,6 +36,16 @@ def status(conn) -> dict | None:
         ((ch["trial"] or {}).get("start"), ch["id"])).fetchall()
     tasks = conn.execute("select t.status, count(*) as n from tasks t join agents a on a.id = t.agent_id "
                          "where a.challenge_id = %s group by t.status order by t.status", (ch["id"],)).fetchall()
+    since = (ch["trial"] or {}).get("start")
+    outcomes = conn.execute(
+        "select u.outcome, coalesce(u.error_code,'') as err, count(*) as n from model_usage u join agents a on a.id=u.agent_id "
+        "where a.challenge_id=%s and u.created_at >= coalesce(%s, now()) group by 1,2 order by 3 desc", (ch["id"], since)).fetchall()
+    recent = conn.execute(
+        "select a.code, t.task_type, t.status, t.attempts, left(coalesce(t.result::text,''), 300) as result, t.updated_at "
+        "from tasks t join agents a on a.id=t.agent_id where a.challenge_id=%s order by t.updated_at desc limit 8",
+        (ch["id"],)).fetchall()
+    print(json.dumps({"model_call_outcomes": [dict(r) for r in outcomes], "recent_tasks": [dict(r) for r in recent]},
+                     indent=2, default=str))
     print(json.dumps({"challenge": ch["name"], "status": ch["status"], "starts_at": str(ch["starts_at"]),
                       "ends_at": str(ch["ends_at"]), "trial": ch["trial"],
                       "model_spend_usd": {r["code"]: str(r["spent"]) for r in spend},
