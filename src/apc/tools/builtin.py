@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from apc.engines.market_guard import REFUSAL, off_market
 from apc.tools.base import ToolContext, ToolResult, ToolSpec, schema
 
 S = {"type": "string"}
@@ -62,6 +63,8 @@ SCORE_FIELDS = ["demand", "willingness_to_pay", "competition", "entry_barriers",
 
 
 def record_opportunity(ctx: ToolContext, a: dict) -> ToolResult:
+    if off_market(a["title"], a["description"], a["business_model"]):
+        return ToolResult(REFUSAL, is_error=True)
     cols = ", ".join(f"score_{f}" for f in SCORE_FIELDS)
     vals = [a["scores"][f] for f in SCORE_FIELDS]
     row = _one(ctx, f"insert into opportunities(agent_id,workspace_id,title,description,market,business_model,"
@@ -200,7 +203,10 @@ def builtin_tools() -> list[ToolSpec]:
         ToolSpec("request_approval",
                  "Ask the owner for anything outside your permissions or budget. All fields are mandatory and specific. "
                  "For budget_increase or revenue_reinvestment: first analyse the opportunity (at least 2 research records), "
-                 "then give its opportunity_id, expected_cost_usd and expected_benefit_usd; the owner sees the expected ROI.",
+                 "then give its opportunity_id, expected_cost_usd and expected_benefit_usd; the owner sees the expected ROI. "
+                 "For credential_access, paid_subscription, financial_commitment or contract: approval only records the "
+                 "decision; the owner then sets it up himself in his own name, which takes time. Until you are told it "
+                 "is ready, work on things that do not depend on it.",
                  schema({"request_type": {"type": "string", "enum": APPROVAL_TYPES}, "requested_resource": S,
                          "requested_permission_code": NS, "duration_days": {"type": ["integer", "null"], "minimum": 1, "maximum": 30},
                          "business_justification": S, "current_limitation": S, "expected_cost_usd": {"type": "number", "minimum": 0},

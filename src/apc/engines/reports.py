@@ -18,8 +18,9 @@ def _m(v: Any) -> str:
 def recommendations(agents: list[dict[str, Any]], pending: list[dict[str, Any]], day_of_challenge: int | None) -> list[str]:
     recs: list[str] = []
     for p in pending:
-        if p["expires_at"] - datetime.now(timezone.utc) < timedelta(days=2):
-            recs.append(f"قرّر في طلب الوكيل {p['code']} ({p['request_type']}) قبل انتهائه في {p['expires_at']:%Y-%m-%d}.")
+        soon = p["expires_at"] - datetime.now(timezone.utc) < timedelta(days=2)
+        recs.append(f"قرّر في طلب الوكيل {p['code']} ({p['request_type']}) {'بسرعة، ' if soon else ''}"
+                    f"قبل انتهائه في {p['expires_at']:%Y-%m-%d}. الطلب موجود في تيليجرام وفي اللوحة.")
     for a in agents:
         avail, revenue = Decimal(a["budget_available_usd"] or 0), Decimal(a["collected_revenue_usd"] or 0)
         if avail <= 0:

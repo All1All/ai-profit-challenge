@@ -29,6 +29,17 @@ TYPE_AR = {
     "production_change": "تغيير في الإنتاج", "policy_exception": "استثناء من سياسة", "tool": "أداة", "skill": "مهارة",
     "permission": "صلاحية", "revenue_reinvestment": "إعادة استثمار فوق 50%",
 }
+# D-045: approving these records the decision only. The owner still sets the thing up himself
+# (accounts, payment methods, contracts are in his name); no agent or platform does it for him.
+OWNER_ACTION_TYPES = {"credential_access", "paid_subscription", "financial_commitment", "contract"}
+OWNER_ACTION_AR = (
+    "📌 الموافقة سُجّلت، لكن التنفيذ يحتاجك أنت:\n"
+    "الطلب: {resource}\n\n"
+    "لا يُنشئ أي وكيل أو المنصة حساباً أو يدفع أو يوقّع باسمك. إن أردت المضي فيه:\n"
+    "1. أنشئ الحساب أو الاشتراك بنفسك، بهويتك وحساب أرباحك.\n"
+    "2. لا ترسل كلمات مرور في تيليجرام أو في المحادثة.\n"
+    "3. أخبرني عند الانتهاء لأربطه بالوكيل {code} بصلاحية محدودة.\n"
+    "وإلى أن تفعل، يعمل الوكيل على ما لا يعتمد عليه.")
 MAX_TEXT = 4000   # Telegram limit is 4096 characters
 
 
@@ -144,6 +155,16 @@ class ApprovalBot:
     def verify_secret(self, header_value: str | None) -> bool:
         return bool(header_value) and hmac.compare_digest(header_value, self.settings.webhook_secret)
 
+    def _owner_action_notice(self, principal_id, request_id: str, chat_id) -> None:
+        if not chat_id:
+            return
+        with self.db.session(principal_id) as c:
+            r = c.execute("select r.request_type, r.requested_resource, a.code from approval_requests r "
+                          "join agents a on a.id=r.agent_id where r.id=%s", (request_id,)).fetchone()
+        if r and r["request_type"] in OWNER_ACTION_TYPES:
+            text = OWNER_ACTION_AR.format(resource=(r["requested_resource"] or "")[:600], code=r["code"])
+            self.api.call("sendMessage", {"chat_id": chat_id, "text": text[:MAX_TEXT]})
+
     def handle_update(self, update: dict[str, Any]) -> dict[str, Any]:
         cq = update.get("callback_query")
         if not cq:
@@ -171,6 +192,8 @@ class ApprovalBot:
             self.api.call("answerCallbackQuery", {"callback_query_id": cq["id"], "text": f"لم يُنفَّذ: {reason}"[:190]})
             return {"handled": True, "ok": False, "reason": reason}
         self.api.call("answerCallbackQuery", {"callback_query_id": cq["id"], "text": DECISION_AR[decision]})
+        if decision == "approved":
+            self._owner_action_notice(p["id"], request_id, msg.get("chat", {}).get("id"))
         if msg.get("message_id"):
             self.api.call("editMessageText", {"chat_id": msg["chat"]["id"], "message_id": msg["message_id"],
                                               "text": (msg.get("text") or "")[: MAX_TEXT - 40] + f"\n\n{DECISION_AR[decision]}"})

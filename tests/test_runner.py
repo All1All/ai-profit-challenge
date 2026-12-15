@@ -40,7 +40,7 @@ def test_build_tasks_use_coding_route(database, seeded):
     add_task(database, seeded, task_type="build", title="Build landing page")
     fake, *_, runner = make_runtime(database, [text_reply("built")])
     runner.run_next(seeded.agents["A"])
-    assert fake.requests[0].model == "claude-opus-5-5"
+    assert fake.requests[0].model == "claude-sonnet-5-5"
 
 
 def test_approval_pauses_and_owner_decision_requeues(database, seeded):

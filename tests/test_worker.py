@@ -7,7 +7,7 @@ from apc.llm.fake import text_reply
 from apc.worker import Worker
 from helpers import add_task, make_runtime, scalar
 
-NOW = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+NOW = datetime.now(timezone.utc)  # seeded challenges start at now(); a fixed date would expire
 
 
 def worker(database, replies=10, sandboxes=None):
@@ -20,6 +20,7 @@ def test_each_agent_gets_one_task_per_cycle(database, seeded):
         add_task(database, seeded, "A")
     add_task(database, seeded, "B")
     _, w = worker(database)
+    w._last_periodic = NOW   # no scheduled daily tasks here: this test is about fairness only
     first = w.cycle(NOW)
     assert first.ran == [("A", "done"), ("B", "done")]           # A's backlog does not starve B
     assert w.cycle(NOW).ran == [("A", "done")]
@@ -49,6 +50,7 @@ def test_stale_running_task_is_recovered(database, seeded):
         c.execute("update tasks set status='running', attempts=1, locked_by='dead-worker', "
                   "locked_at=now()-interval '2 hours' where id=%s", (t,))
     _, w = worker(database)
+    w._last_periodic = NOW   # recovery only, no scheduled daily tasks
     out = w.cycle(NOW)
     assert out.recovered == 1 and out.ran == [("A", "done")]
     assert scalar(database, "select status from tasks where id=%s", t) == "done"
