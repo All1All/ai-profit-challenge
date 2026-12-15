@@ -54,7 +54,23 @@ def status(conn) -> dict | None:
     return ch
 
 
-def start(conn, hours: int, per_agent: float, total: float) -> None:
+def stop(conn) -> None:
+    """After a trial window: back to draft so the scheduler and daily report stop, and leftover queued
+    tasks are cancelled. Spend and history stay. A running trial is never stopped here early."""
+    ch = status(conn)
+    now = datetime.now(timezone.utc)
+    if ch["ends_at"] and ch["ends_at"] > now:
+        print("The trial window has not ended; nothing changed.")
+        return
+    with conn.transaction():
+        conn.execute("update tasks t set status='cancelled', blocked_reason='trial ended' from agents a "
+                     "where a.id=t.agent_id and a.challenge_id=%s and t.status in ('queued','waiting_approval')", (ch["id"],))
+        conn.execute("update challenges set status='draft' where id=%s", (ch["id"],))
+    print("Trial closed: challenge back to draft, leftover tasks cancelled.")
+    status(conn)
+
+
+def start(conn, hours: int, per_agent: float, total: float, approved: str) -> None:
     ch = status(conn)
     now = datetime.now(timezone.utc)
     if ch["trial"] and ch["ends_at"] and ch["ends_at"] > now:
@@ -62,7 +78,7 @@ def start(conn, hours: int, per_agent: float, total: float) -> None:
         return
     end = now + timedelta(hours=hours)
     trial = {"start": now.isoformat(), "end": end.isoformat(), "per_agent_usd": per_agent, "total_usd": total,
-             "approved": "owner decision card 2026-12-14 (24h, $2 per agent, $6 total)"}
+             "approved": approved}
     with conn.transaction():
         conn.execute("update challenges set status='active', starts_at=%s, ends_at=%s, "
                      "settings = settings || jsonb_build_object('trial', %s::jsonb) where id=%s",
@@ -78,13 +94,17 @@ def main() -> None:
     s.add_argument("--hours", type=int, default=24)
     s.add_argument("--per-agent", type=float, default=2.0)
     s.add_argument("--total", type=float, default=6.0)
+    s.add_argument("--approved", required=True, help="where the owner approved this trial")
     sub.add_parser("status")
+    sub.add_parser("stop")
     a = p.parse_args()
     with connect() as conn:
         if a.cmd == "start":
             if not (0 < a.hours <= 48 and 0 < a.per_agent <= 2 and 0 < a.total <= 6):
                 raise SystemExit("Outside what the owner approved (<=48h, <=$2 per agent, <=$6 total)")
-            start(conn, a.hours, a.per_agent, a.total)
+            start(conn, a.hours, a.per_agent, a.total, a.approved)
+        elif a.cmd == "stop":
+            stop(conn)
         else:
             status(conn)
 
