@@ -7,6 +7,7 @@ from apc.api.app import TokenAuth, create_app
 from apc.api.auth import SupabaseAuth
 from apc.db import Database
 from apc.notify.telegram import ApprovalBot, TelegramClient, TelegramSettings
+from apc.payments.polar import PolarClient, PolarWebhooks
 
 
 def build():
@@ -19,7 +20,12 @@ def build():
     supabase_url = os.environ.get("SUPABASE_URL")
     supabase_auth = SupabaseAuth.for_project(db, supabase_url) if supabase_url else None
     origins = [o.strip() for o in os.environ.get("APC_DASHBOARD_ORIGINS", "").split(",") if o.strip()]
-    return create_app(db, TokenAuth.from_env(), bot, supabase_auth, origins)
+    polar = None
+    if os.environ.get("POLAR_WEBHOOK_SECRET"):
+        polar = PolarWebhooks(db, PolarClient.from_env(), environment=os.environ.get("POLAR_ENVIRONMENT", "sandbox"),
+                              notify=bot.notify_owner if bot else None)
+    return create_app(db, TokenAuth.from_env(), bot, supabase_auth, origins,
+                      polar=polar, polar_webhook_secret=os.environ.get("POLAR_WEBHOOK_SECRET"))
 
 
 app = build() if os.environ.get("DATABASE_URL") else None

@@ -151,6 +151,13 @@ class ApprovalBot:
             self.api.call("sendMessage", {"chat_id": chat, "text": text[:MAX_TEXT]})
             c.execute("select mark_report_delivered(%s)", (report_id,))
 
+    def notify_owner(self, challenge_id, text: str) -> None:
+        """A plain notice to the owner (e.g. a new verified sale)."""
+        with self.db.session(self._system) as c:
+            chat = self._owner_chat(c, challenge_id)
+        if chat is not None:
+            self.api.call("sendMessage", {"chat_id": chat, "text": text[:MAX_TEXT]})
+
     # ---------------------------------------------------------------- inbound
     def verify_secret(self, header_value: str | None) -> bool:
         return bool(header_value) and hmac.compare_digest(header_value, self.settings.webhook_secret)

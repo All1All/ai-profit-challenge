@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from apc.api.auth import SupabaseAuth
 from apc.db import Database
 from apc.notify.telegram import ApprovalBot
+from apc.payments.polar import PolarWebhooks, verify_signature
 
 
 class TokenAuth:
@@ -72,7 +73,8 @@ def _db_error(e: psycopg.Error) -> HTTPException:
 
 
 def create_app(db: Database, auth: TokenAuth, bot: ApprovalBot | None = None,
-               supabase_auth: SupabaseAuth | None = None, cors_origins: list[str] | None = None) -> FastAPI:
+               supabase_auth: SupabaseAuth | None = None, cors_origins: list[str] | None = None,
+               polar: PolarWebhooks | None = None, polar_webhook_secret: str | None = None) -> FastAPI:
     app = FastAPI(title="AI Profit Challenge Control API", version="0.6.0")
     if cors_origins:
         from fastapi.middleware.cors import CORSMiddleware
@@ -162,5 +164,18 @@ def create_app(db: Database, auth: TokenAuth, bot: ApprovalBot | None = None,
         if bot is None or not bot.verify_secret(x_telegram_bot_api_secret_token):
             raise HTTPException(403, "forbidden")
         return bot.handle_update(await request.json())
+
+    @app.post("/webhooks/polar", status_code=202)
+    async def polar_webhook(request: Request):
+        body = await request.body()
+        if polar is None or not polar_webhook_secret or not verify_signature(body, dict(request.headers),
+                                                                             polar_webhook_secret):
+            raise HTTPException(403, "forbidden")
+        try:
+            event = json.loads(body)
+        except ValueError as e:
+            raise HTTPException(400, "invalid json") from e
+        # Errors propagate as 500 so Polar retries; bookings are idempotent per order and event id.
+        return polar.handle(request.headers["webhook-id"], event)
 
     return app

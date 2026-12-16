@@ -34,6 +34,7 @@ OVERRIDES: dict[str, dict[str, object]] = {
     "agent_permissions": {"max_risk_level": 1, "permission_code": "sweep:read"},
     "evaluations": {"period_start": "2026-01-01", "period_end": "2026-01-02"},
     "tool_requests": {"requested_tool_name": "sweep tool"},
+    "agent_products": {"provider_product_id": lambda: f"sweep-prod-{uuid.uuid4().hex[:8]}"},
 }
 
 
@@ -305,4 +306,10 @@ def test_indirectly_scoped_tables(db, ids, swept):
     # every table outside the sweep is either challenge-wide by design or covered just above
     assert unscoped <= {"approval_decisions", "challenges", "infrastructure_costs", "ops_health_runs", "owner_protected_entities", "roles",
                         "shared_knowledge",
-                        "skills", "workspaces"}, unscoped
+                        "skills", "webhook_events", "workspaces"}, unscoped
+    # Payment webhook log: platform and owner only, never agents.
+    db.execute("insert into webhook_events(provider,event_id,event_type,outcome) values ('polar','evt_sweep','order.paid','verified')")
+    with acting(db, ids.p_A):
+        assert db.execute("select count(*) from webhook_events").fetchone()[0] == 0
+    with acting(db, ids.p_owner):
+        assert db.execute("select count(*) from webhook_events").fetchone()[0] == 1

@@ -126,6 +126,10 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_OWNER_USER_ID: ${{ vars.TELEGRAM_OWNER_USER_ID || '613503399' }}
+          # Optional until the owner opens Polar (D-046). Without them agents cannot publish and no webhook is accepted.
+          POLAR_ACCESS_TOKEN: ${{ secrets.POLAR_ACCESS_TOKEN }}
+          POLAR_WEBHOOK_SECRET: ${{ secrets.POLAR_WEBHOOK_SECRET }}
+          POLAR_ENVIRONMENT: ${{ vars.POLAR_ENVIRONMENT || 'sandbox' }}
         run: |
           DOMAIN="$(echo "$IP" | tr . -).sslip.io"
           WH=$(openssl rand -hex 32); echo "::add-mask::$WH"
@@ -143,6 +147,9 @@ jobs:
             echo "TELEGRAM_WEBHOOK_SECRET=$WH"
             echo "TELEGRAM_OWNER_USER_ID=$TELEGRAM_OWNER_USER_ID"
             echo "APC_SANDBOX_IMAGE=apc-agent-sandbox:latest"
+            echo "POLAR_ACCESS_TOKEN=$POLAR_ACCESS_TOKEN"
+            echo "POLAR_WEBHOOK_SECRET=$POLAR_WEBHOOK_SECRET"
+            echo "POLAR_ENVIRONMENT=$POLAR_ENVIRONMENT"
           } | ssh -i ~/deploy_key root@"$IP" 'umask 077; cat > /opt/apc/deploy/server/.env'
 
       - name: Build and start
