@@ -130,13 +130,11 @@ jobs:
           POLAR_ACCESS_TOKEN: ${{ secrets.POLAR_ACCESS_TOKEN }}
           POLAR_WEBHOOK_SECRET: ${{ secrets.POLAR_WEBHOOK_SECRET }}
           POLAR_ENVIRONMENT: ${{ vars.POLAR_ENVIRONMENT || 'sandbox' }}
-          # Optional (D-050): the store's X account, OAuth 1.0a user-context keys from the X developer console.
-          # Without all four, X posts keep going to the owner on Telegram.
-          X_API_KEY: ${{ secrets.X_API_KEY }}
-          X_API_SECRET: ${{ secrets.X_API_SECRET }}
-          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
-          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
-          X_HANDLE: ${{ vars.X_HANDLE }}
+          # Optional (D-050): the store's X app, OAuth 2.0 Client ID and Client Secret from console.x.com.
+          # The account itself is connected once through the link the platform sends the owner on Telegram.
+          # Without them, X posts keep going to the owner on Telegram.
+          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
         run: |
           DOMAIN="$(echo "$IP" | tr . -).sslip.io"
           WH=$(openssl rand -hex 32); echo "::add-mask::$WH"
@@ -157,11 +155,8 @@ jobs:
             echo "POLAR_ACCESS_TOKEN=$POLAR_ACCESS_TOKEN"
             echo "POLAR_WEBHOOK_SECRET=$POLAR_WEBHOOK_SECRET"
             echo "POLAR_ENVIRONMENT=$POLAR_ENVIRONMENT"
-            echo "X_API_KEY=$X_API_KEY"
-            echo "X_API_SECRET=$X_API_SECRET"
-            echo "X_ACCESS_TOKEN=$X_ACCESS_TOKEN"
-            echo "X_ACCESS_TOKEN_SECRET=$X_ACCESS_TOKEN_SECRET"
-            echo "X_HANDLE=$X_HANDLE"
+            echo "X_CLIENT_ID=$X_CLIENT_ID"
+            echo "X_CLIENT_SECRET=$X_CLIENT_SECRET"
           } | ssh -i ~/deploy_key root@"$IP" 'umask 077; cat > /opt/apc/deploy/server/.env'
 
       - name: Build and start

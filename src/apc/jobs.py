@@ -10,6 +10,10 @@ from apc.engines.x_publisher import XPublisher
 from apc.notify.telegram import ApprovalBot
 
 DAILY_REPORT_HOUR_UTC = 17   # 20:00 Riyadh time
+X_CONNECT_TEXT = ("ربط حساب X للمتجر (مرة واحدة):\n"
+                  "1) سجّل دخولك في المتصفح بحساب X الخاص بالمتجر، لا بحسابك الشخصي.\n"
+                  "2) افتح الرابط واضغط Authorize خلال 30 دقيقة:\n{url}\n"
+                  "إن انتهت المدة يصلك رابط جديد بعد 12 ساعة.")
 
 
 def run_periodic(db, challenge_id: str, bot: ApprovalBot | None = None, now: datetime | None = None,
@@ -19,6 +23,10 @@ def run_periodic(db, challenge_id: str, bot: ApprovalBot | None = None, now: dat
     # D-050 automatic policy: free low-risk requests are decided by the system before anything reaches the owner.
     with db.session(db.system_principal()) as c:
         out["auto_approved"] = c.execute("select auto_decide_approvals(%s) as n", (challenge_id,)).fetchone()["n"]
+    acc = x_publisher.account if x_publisher is not None else None
+    if acc is not None and bot is not None and acc.link_due(challenge_id, now):
+        bot.notify_owner(challenge_id, X_CONNECT_TEXT.format(url=acc.authorize_url(challenge_id)))
+        out["x_connect_link_sent"] = True
     x_on = x_publisher is not None and x_publisher.enabled(challenge_id)
     if x_on:
         out["x_posts"] = x_publisher.run(challenge_id)

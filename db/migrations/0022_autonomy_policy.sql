@@ -76,3 +76,40 @@ grant execute on function public.auto_decide_approvals(uuid) to apc_app;
 alter table public.marketing_posts drop constraint if exists marketing_posts_channel_check;
 alter table public.marketing_posts add constraint marketing_posts_channel_check
   check (length(channel) between 1 and 60);
+
+-- The store's X account (OAuth 2.0, PKCE). Tokens are encrypted by the platform before they are stored;
+-- only the system principal can read or write these tables.
+create table public.x_oauth_requests (
+  state          text primary key check (length(state) between 20 and 200),
+  challenge_id   uuid not null references public.challenges(id),
+  code_verifier  text not null check (length(code_verifier) between 43 and 128),
+  created_at     timestamptz not null default now(),
+  used_at        timestamptz
+);
+create table public.x_accounts (
+  challenge_id       uuid primary key references public.challenges(id),
+  x_user_id          text,
+  handle             text,
+  access_token_enc   text not null,
+  refresh_token_enc  text,
+  expires_at         timestamptz not null,
+  scopes             text,
+  connected_at       timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+alter table public.x_oauth_requests enable row level security;
+alter table public.x_accounts enable row level security;
+create policy x_oauth_requests_system on public.x_oauth_requests for all to apc_app
+  using (public.is_system()) with check (public.is_system());
+create policy x_accounts_system on public.x_accounts for all to apc_app
+  using (public.is_system()) with check (public.is_system());
+grant select, insert, update on public.x_oauth_requests, public.x_accounts to apc_app;
+do $$
+declare r text;
+begin
+  foreach r in array array['anon', 'authenticated'] loop
+    if exists (select 1 from pg_roles where rolname = r) then
+      execute format('revoke all on public.x_oauth_requests, public.x_accounts from %I', r);
+    end if;
+  end loop;
+end $$;

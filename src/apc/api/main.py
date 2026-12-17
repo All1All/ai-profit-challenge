@@ -31,6 +31,18 @@ def build():
                      polar=polar, polar_webhook_secret=os.environ.get("POLAR_WEBHOOK_SECRET"))
     mount_store(api, db, environment=os.environ.get("POLAR_ENVIRONMENT", "sandbox"),
                 public_url=os.environ.get("STORE_PUBLIC_URL", "https://three-challenge-store.netlify.app"))
+    from apc.engines.x_publisher import XAccount, XAppConfig
+    x_app = XAppConfig.from_env()
+    if x_app is not None:
+        from apc.api.x_connect import mount_x_connect
+        notify = None
+        if bot is not None:
+            def notify(text):
+                with db.session(db.system_principal()) as c:
+                    ch = c.execute("select id from challenges order by created_at desc limit 1").fetchone()
+                if ch:
+                    bot.notify_owner(ch["id"], text)
+        mount_x_connect(api, XAccount(db, x_app), notify)
     return api
 
 

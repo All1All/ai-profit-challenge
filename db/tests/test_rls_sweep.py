@@ -306,10 +306,15 @@ def test_indirectly_scoped_tables(db, ids, swept):
     # every table outside the sweep is either challenge-wide by design or covered just above
     assert unscoped <= {"approval_decisions", "challenges", "infrastructure_costs", "ops_health_runs", "owner_protected_entities", "roles",
                         "shared_knowledge",
-                        "skills", "webhook_events", "workspaces"}, unscoped
+                        "skills", "webhook_events", "workspaces", "x_accounts", "x_oauth_requests"}, unscoped
     # Payment webhook log: platform and owner only, never agents.
     db.execute("insert into webhook_events(provider,event_id,event_type,outcome) values ('polar','evt_sweep','order.paid','verified')")
     with acting(db, ids.p_A):
         assert db.execute("select count(*) from webhook_events").fetchone()[0] == 0
     with acting(db, ids.p_owner):
         assert db.execute("select count(*) from webhook_events").fetchone()[0] == 1
+    # Store X account tokens (D-050): the platform only, never agents or the owner's own session.
+    db.execute("insert into x_accounts(challenge_id,access_token_enc,expires_at) values (%s,'enc',now())", (ids.challenge,))
+    for p in (ids.p_A, ids.p_owner):
+        with acting(db, p):
+            assert db.execute("select count(*) from x_accounts").fetchone()[0] == 0

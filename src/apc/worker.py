@@ -129,9 +129,9 @@ def build_from_env() -> Worker:
         owner = os.environ.get("TELEGRAM_OWNER_USER_ID")
         bot = ApprovalBot(db, TelegramClient(os.environ["TELEGRAM_BOT_TOKEN"]),
                           TelegramSettings(os.environ.get("TELEGRAM_WEBHOOK_SECRET", ""), int(owner) if owner else None))
-    from apc.engines.x_publisher import XClient, XCredentials, XPublisher
-    x_creds = XCredentials.from_env()
-    x_publisher = XPublisher(db, XClient(x_creds), os.environ.get("X_HANDLE")) if x_creds else None
+    from apc.engines.x_publisher import XAccount, XAppConfig, XPublisher
+    x_app = XAppConfig.from_env()
+    x_publisher = XPublisher(db, XAccount(db, x_app)) if x_app else None
     return Worker(db, runner, queue, sandboxes=sandboxes, bot=bot, x_publisher=x_publisher)
 
 

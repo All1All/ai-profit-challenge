@@ -6,3 +6,4 @@ fastapi>=0.168
 httpx>=0.29
 pyjwt[crypto]>=2.15
 uvicorn>=0.40
+cryptography>=43
