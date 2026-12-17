@@ -118,7 +118,8 @@ def test_order_not_confirmed_by_api_stays_unverified(database, seeded):
 
 def test_unknown_product_and_missing_fee_are_handled(database, seeded):
     hooks = PolarWebhooks(database, FakePolar())
-    assert hooks.handle("evt_1", {"type": "order.paid", "data": _order(product_id="prod_x")})["outcome"] == "unknown_product"
+    assert hooks.handle("evt_1", {"type": "order.paid", "data": _order(product_id="prod_x")})["outcome"] == "test_order_unconfirmed"
+    assert scalar(database, "select count(*) from sales") == 0
     _register(database, seeded)
     o = _order(platform_fee_amount=None)
     out = PolarWebhooks(database, FakePolar({"ord_1": o})).handle("evt_2", {"type": "order.paid", "data": o})
@@ -257,3 +258,17 @@ def test_agent_sees_approved_requests_that_wait_for_the_owner(database, seeded):
 
 def test_prompt_names_polar_as_the_only_channel():
     assert "Polar" in prompts.COMMON_RULES and "Qudurat" in prompts.COMMON_RULES
+
+
+def test_owner_test_product_is_confirmed_but_never_booked(database, seeded):
+    o = _order(product_id="prod_test", net=500, fee=None)
+    sent = []
+    hooks = PolarWebhooks(database, FakePolar({"ord_1": o}), notify=lambda ch, t: sent.append(t),
+                          test_product_ids=frozenset({"prod_test"}))
+    assert hooks.handle("evt_1", {"type": "order.paid", "data": o})["outcome"] == "test_order_confirmed"
+    assert hooks.handle("evt_2", {"type": "order.refunded", "data": {**o, "refunded_amount": 500}})["outcome"] == "test_order_event"
+    assert scalar(database, "select count(*) from sales") == 0
+    assert scalar(database, "select count(*) from customers") == 0
+    assert len(sent) == 1 and "لم يُحسب ربحاً" in sent[0]
+    bad = PolarWebhooks(database, FakePolar(), test_product_ids=frozenset({"prod_test"}))
+    assert bad.handle("evt_3", {"type": "order.paid", "data": {**o, "id": "ord_2"}})["outcome"] == "test_order_unconfirmed"

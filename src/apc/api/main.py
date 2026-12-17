@@ -23,7 +23,9 @@ def build():
     polar = None
     if os.environ.get("POLAR_WEBHOOK_SECRET"):
         polar = PolarWebhooks(db, PolarClient.from_env(), environment=os.environ.get("POLAR_ENVIRONMENT", "sandbox"),
-                              notify=bot.notify_owner if bot else None)
+                              notify=bot.notify_owner if bot else None,
+                              test_product_ids=frozenset(p.strip() for p in os.environ.get("POLAR_TEST_PRODUCT_IDS", "").split(",")
+                                                         if p.strip()))
     return create_app(db, TokenAuth.from_env(), bot, supabase_auth, origins,
                       polar=polar, polar_webhook_secret=os.environ.get("POLAR_WEBHOOK_SECRET"))
 

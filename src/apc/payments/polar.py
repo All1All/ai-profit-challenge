@@ -184,8 +184,11 @@ class PolarWebhooks:
     HANDLED = {"order.paid", "order.refunded"}
 
     def __init__(self, db, client: PolarClient | None, *, environment: str = "sandbox",
-                 notify: Callable[[str, str], None] | None = None):
+                 notify: Callable[[str, str], None] | None = None, test_product_ids: frozenset[str] = frozenset()):
         self.db, self.client, self.environment, self.notify = db, client, environment, notify
+        # The owner's own hidden test products: their orders prove the payment path end to end
+        # (signature, delivery, API read-back) but are never booked as anyone's revenue.
+        self.test_product_ids = test_product_ids
         self._system = db.system_principal()
 
     def handle(self, event_id: str, event: dict[str, Any]) -> dict[str, Any]:
@@ -196,7 +199,10 @@ class PolarWebhooks:
                 if c.execute("select 1 from webhook_events where provider='polar' and event_id=%s",
                              (event_id,)).fetchone():
                     return {"outcome": "duplicate_event"}
-                if etype == "order.paid":
+                product_id = data.get("product_id") or (data.get("product") or {}).get("id")
+                if etype.startswith("order.") and product_id in self.test_product_ids:
+                    outcome, detail, challenge = self._test_order(c, etype, data, product_id)
+                elif etype == "order.paid":
                     outcome, detail, challenge = self._order_paid(c, data)
                 elif etype in ("order.refunded", "order.updated") and data.get("refunded_amount"):
                     outcome, detail, challenge = self._order_refunded(c, data)
@@ -210,7 +216,8 @@ class PolarWebhooks:
         except psycopg.errors.UniqueViolation:
             return {"outcome": "duplicate_event"}
         if self.notify and challenge and outcome in ("verified", "collected_unverified", "refund_recorded",
-                                                     "blocked_owner_client"):
+                                                     "blocked_owner_client", "test_order_confirmed",
+                                                     "test_order_unconfirmed"):
             try:
                 self.notify(challenge, self._owner_text(outcome, detail))
             except Exception:  # noqa: BLE001 - a failed notice must not fail the booking
@@ -225,7 +232,9 @@ class PolarWebhooks:
                          "join agents a on a.id=p.agent_id where p.provider='polar' and p.provider_product_id=%s",
                          (product_id,)).fetchone()
         if prod is None:
-            return "unknown_product", {"order_id": order_id, "product_id": product_id}, None
+            # Not an agent's product (e.g. the owner's own hidden test product): confirm it was
+            # really paid, tell the owner, and book nothing.
+            return self._test_order(c, "order.paid", o, product_id)
         base = {"order_id": order_id, "product_id": product_id, "agent_code": prod["agent_code"],
                 "product_name": prod["name"]}
         if (o.get("currency") or "").lower() != "usd":
@@ -297,6 +306,18 @@ class PolarWebhooks:
             return False, "amount does not match"
         return True, ""
 
+    # ------------------------------------------------------------ owner test orders
+    def _test_order(self, c, etype: str, o: dict[str, Any], product_id: str):
+        challenge = c.execute("select id from challenges order by created_at limit 1").fetchone()
+        base = {"order_id": o.get("id"), "product_id": product_id, "net_amount_cents": o.get("net_amount"),
+                "event_type": etype}
+        if etype != "order.paid":
+            return "test_order_event", base, None
+        confirmed, why = self._confirm(o, product_id, int(o.get("net_amount") or 0))
+        if confirmed:
+            return "test_order_confirmed", base, challenge["id"] if challenge else None
+        return "test_order_unconfirmed", {**base, "reason": why}, challenge["id"] if challenge else None
+
     # ------------------------------------------------------------ refunds
     def _order_refunded(self, c, o: dict[str, Any]):
         order_id = o.get("id")
@@ -325,6 +346,12 @@ class PolarWebhooks:
         if outcome == "collected_unverified":
             return (f"💰 بيع جديد للوكيل {agent}: {product} بمبلغ {d.get('gross_usd')} دولار.\n"
                     f"لم يُوثَّق تلقائياً ({d.get('reason')}). راجعه في لوحة التحكم ووثّقه أو ارفضه.")
+        if outcome == "test_order_confirmed":
+            return ("✅ وصل شراؤك التجريبي من Polar إلى المنصة، وتأكد من Polar نفسه أنه مدفوع. لم يُحسب ربحاً لأي وكيل. "
+                    "يمكنك الآن استرداد المبلغ من لوحة Polar.")
+        if outcome == "test_order_unconfirmed":
+            return (f"⚠️ وصل شراؤك التجريبي إلى المنصة لكن تعذّر تأكيده من Polar ({d.get('reason')}). "
+                    "لم يُسجَّل شيء.")
         if outcome == "refund_recorded":
             return f"↩️ استرداد {d.get('refund_usd')} دولار على بيع للوكيل {agent}. خُصم من أرباحه."
         return (f"⚠️ عميل محمي اشترى منتجاً للوكيل {agent} ({product}). لم يُسجَّل كبيع. "
