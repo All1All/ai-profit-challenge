@@ -159,13 +159,17 @@ class ApprovalBot:
                 sent += 1
         return sent
 
-    def notify_marketing_posts(self) -> int:
-        """Send every new marketing post proposal to the owner. Returns how many were sent."""
+    def notify_marketing_posts(self, skip_x: bool = False) -> int:
+        """Send every new marketing post proposal to the owner. Returns how many were sent.
+        skip_x: X posts are published automatically (D-050), so they are not sent to the owner."""
+        from apc.engines.x_publisher import is_x_channel
         sent = 0
         with self.db.session(self._system) as c:
             rows = c.execute("select m.*, a.code as agent_code from marketing_posts m join agents a on a.id=m.agent_id "
                              "where m.status='pending' and m.notified_at is null order by m.created_at").fetchall()
             for r in rows:
+                if skip_x and is_x_channel(r["channel"]):
+                    continue
                 chat = self._owner_chat(c, r["challenge_id"])
                 if chat is None:
                     continue

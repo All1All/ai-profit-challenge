@@ -43,8 +43,8 @@ def propose_marketing_post(ctx: ToolContext, a: dict) -> ToolResult:
     channel, content, goal = a["channel"].strip(), a["content"].strip(), a["goal"].strip()
     target = (a.get("target") or "").strip() or None
     link = (a.get("link_url") or "").strip() or None
-    if not 2 <= len(channel) <= 60:
-        return ToolResult("channel must be 2-60 characters, e.g. 'X', 'Pinterest', 'LinkedIn', 'Reddit r/smallbusiness'.",
+    if not 1 <= len(channel) <= 60:
+        return ToolResult("channel must be 1-60 characters, e.g. 'X', 'Pinterest', 'LinkedIn', 'Reddit r/smallbusiness'.",
                           is_error=True)
     if not 10 <= len(content) <= 3000:
         return ToolResult("content must be 10-3000 characters: the exact text to publish.", is_error=True)
@@ -80,13 +80,14 @@ def propose_marketing_post(ctx: ToolContext, a: dict) -> ToolResult:
             (str(ctx.challenge_id), str(ctx.agent_id), str(ctx.workspace_id), product_id, channel, target, content,
              link, goal)).fetchone()
     return ToolResult(_json({"post_id": str(row["id"]), "status": row["status"],
-                             "note": "Sent to the owner. He publishes it on the channel you named, or rejects it. "
+                             "note": "X posts are published automatically on the store's X account when it is connected; "
+                                     "posts for other channels go to the owner, who publishes or rejects them. "
                                      "Check list_my_marketing_posts later; continue other work meanwhile."}))
 
 
 def list_my_marketing_posts(ctx: ToolContext, a: dict) -> ToolResult:
     rows = _rows(ctx, "select id, channel, target, left(content, 200) as content, link_url, goal, status, created_at, "
-                      "decided_at from marketing_posts where agent_id=%s order by created_at desc limit 30",
+                      "decided_at, published_url, publish_cost_usd, publish_error from marketing_posts where agent_id=%s order by created_at desc limit 30",
                  (str(ctx.agent_id),))
     return ToolResult(_json(rows))
 
@@ -95,8 +96,10 @@ def marketing_tools() -> list[ToolSpec]:
     return [
         ToolSpec("propose_marketing_post",
                  "Marketing is your job: you choose the channels and write the posts. This sends one ready-to-publish "
-                 "post to the owner, who publishes it himself on the channel you name (his store accounts) or rejects "
-                 "it. Write the exact final text in the channel's style and language, include the checkout or store "
+                 "post for the store's accounts. Channel 'X': once the store's X account is connected the platform "
+                 "posts it automatically and charges X's API fee to your budget (USD 0.015 per post, USD 0.20 if it "
+                 "contains a link; at most 280 characters, each link counts as 23). Other channels: the owner "
+                 "publishes it himself or rejects it. Write the exact final text in the channel's style and language, include the checkout or store "
                  "link, and say the goal and how you will measure it. Public posts only: no direct messages, cold "
                  "outreach, bought lists, fake reviews or misleading claims, and follow each community's self-promotion "
                  "rules. If a channel needs an account the owner does not have yet, ask with request_approval "
@@ -105,6 +108,6 @@ def marketing_tools() -> list[ToolSpec]:
                          "product_id": {"type": ["string", "null"],
                                         "description": "UUID from list_my_products, or null"}}),
                  propose_marketing_post, risk_level=2, rate_limit_per_hour=6),
-        ToolSpec("list_my_marketing_posts", "Your proposed marketing posts and whether the owner published or rejected them.",
+        ToolSpec("list_my_marketing_posts", "Your marketing posts: status (pending, published, rejected, failed), the published link, its cost, and any error.",
                  schema({}), list_my_marketing_posts),
     ]

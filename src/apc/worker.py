@@ -43,8 +43,9 @@ class CycleResult:
 
 
 class Worker:
-    def __init__(self, db, runner: AgentRunner, queue: TaskQueue, *, sandboxes=None, bot=None):
+    def __init__(self, db, runner: AgentRunner, queue: TaskQueue, *, sandboxes=None, bot=None, x_publisher=None):
         self.db, self.runner, self.queue, self.sandboxes, self.bot = db, runner, queue, sandboxes, bot
+        self.x_publisher = x_publisher
         self._last_periodic: datetime | None = None
         self.stop = threading.Event()
 
@@ -64,7 +65,7 @@ class Worker:
         if ch is None:
             return out
         if self._last_periodic is None or now - self._last_periodic >= PERIODIC_EVERY:
-            out.periodic = run_periodic(self.db, str(ch["id"]), self.bot, now)
+            out.periodic = run_periodic(self.db, str(ch["id"]), self.bot, now, x_publisher=self.x_publisher)
             self._last_periodic = now
         if ch["status"] not in RUNNING:
             return out
@@ -128,7 +129,10 @@ def build_from_env() -> Worker:
         owner = os.environ.get("TELEGRAM_OWNER_USER_ID")
         bot = ApprovalBot(db, TelegramClient(os.environ["TELEGRAM_BOT_TOKEN"]),
                           TelegramSettings(os.environ.get("TELEGRAM_WEBHOOK_SECRET", ""), int(owner) if owner else None))
-    return Worker(db, runner, queue, sandboxes=sandboxes, bot=bot)
+    from apc.engines.x_publisher import XClient, XCredentials, XPublisher
+    x_creds = XCredentials.from_env()
+    x_publisher = XPublisher(db, XClient(x_creds), os.environ.get("X_HANDLE")) if x_creds else None
+    return Worker(db, runner, queue, sandboxes=sandboxes, bot=bot, x_publisher=x_publisher)
 
 
 def main() -> None:
