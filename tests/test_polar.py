@@ -272,3 +272,14 @@ def test_owner_test_product_is_confirmed_but_never_booked(database, seeded):
     assert len(sent) == 1 and "لم يُحسب ربحاً" in sent[0]
     bad = PolarWebhooks(database, FakePolar(), test_product_ids=frozenset({"prod_test"}))
     assert bad.handle("evt_3", {"type": "order.paid", "data": {**o, "id": "ord_2"}})["outcome"] == "test_order_unconfirmed"
+
+
+def test_publish_accepts_workspace_prefix_and_checks_project_id(database, seeded):
+    fake = FakePolar()
+    ctx = agent_ctx(database, seeded, "C")
+    ctx.sandbox = FakeSandbox({"out/kit.pdf": b"%PDF"})
+    spec = _publish_spec(fake)
+    assert spec.handler(ctx, _args(project_id="22bac1c3")).is_error
+    assert spec.handler(ctx, _args(name="x" * 65)).is_error
+    res = spec.handler(ctx, _args(file_paths=["/workspace/out/kit.pdf"]))
+    assert not res.is_error, res.content
