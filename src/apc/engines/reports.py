@@ -2,11 +2,12 @@
 ending with rule-based recommendations (the owner asked for recommendations at every step)."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from apc.engines.scoring import ScoringEngine
+from apc.engines.scoring import SCORING_VERSION, ScoringEngine, winner_standing
 
 LOW_BUDGET_USD = Decimal(10)
 
@@ -58,7 +59,17 @@ class DailyReporter:
                 "select agent_id, sum(cost_usd) as s from model_usage where created_at >= %s group by agent_id",
                 (as_of - timedelta(days=1),)).fetchall()}
 
-            lines = [f"اليوم {day} من 30" if day else "قبل بدء المسابقة", "", "الترتيب (نقاط من 100):"]
+            st = winner_standing(ranked)
+            if st["eligible"]:
+                rule = f"الفائز حالياً: الوكيل {st['leader']} بصافي ربح {_m(st['leader_net_profit'])} (فوق 500$)."
+            elif st["leader"]:
+                rule = (f"المتصدر: الوكيل {st['leader']} بصافي ربح {_m(st['leader_net_profit'])}، "
+                        "ولا فائز حتى يبلغ 500$.")
+            else:
+                rule = "لا متصدر بعد: لا يوجد ربح صافٍ متحقق يميّز وكيلاً."
+            lines = [f"اليوم {day} من 30" if day else "قبل بدء المسابقة",
+                     "قاعدة الفوز: أعلى صافي ربح شهري متحقق، بشرط 500$ على الأقل. من لا يبلغ 500$ يُوقَف.", rule,
+                     "", "الترتيب حسب صافي الربح المتحقق (والنقاط من 100 للتفصيل):"]
             for r in ranked:
                 f = fin[r["agent_id"]]
                 lines.append(f"{r['rank']}. الوكيل {r['code']}: {r['total']:.2f} نقطة | صافي ربح متحقق {_m(f['net_profit_usd'])} | "
@@ -67,10 +78,14 @@ class DailyReporter:
             lines += ["", f"طلبات موافقة معلّقة: {len(pending)}", "", "توصياتي:"]
             agents = [dict(fin[r["agent_id"]]) for r in ranked]
             lines += [f"- {x}" for x in recommendations(agents, pending, day)]
+            if day is not None and day >= 30 and st["below_target"]:
+                lines.append("- نهاية الشهر: الوكلاء تحت 500$ صافي ربح هم "
+                             + "، ".join(st["below_target"]) + ". حسب قاعدتك يُوقَفون؛ القرار لك.")
             content = "\n".join(lines)
             row = c.execute(
                 "insert into reports(challenge_id,report_type,period_start,period_end,title,content_md,data) "
                 "values (%s,'daily',%s,%s,%s,%s,%s::jsonb) returning id",
                 (challenge_id, as_of - timedelta(days=1), as_of, f"التقرير اليومي – {ch['name']} – {as_of:%Y-%m-%d}", content,
-                 '{"scoring_version": "D-017-v1"}')).fetchone()
+                 json.dumps({"scoring_version": SCORING_VERSION, "winner": {k: str(v) if isinstance(v, Decimal) else v
+                                                                       for k, v in st.items()}}))).fetchone()
         return str(row["id"])

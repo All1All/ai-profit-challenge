@@ -1,4 +1,4 @@
-"""Agent tools for selling digital products through Polar (D-046, D-047).
+"""Agent tools for selling digital products through Polar (D-046; D-049 lifted the owner-line limits).
 
 publish_product runs in the platform worker, not in the agent's container: it reads the files
 the agent made in /workspace, creates the product in the owner's Polar account with the
@@ -107,11 +107,12 @@ def list_my_products(ctx: ToolContext, a: dict) -> ToolResult:
 def product_tools(client_factory: Callable[[], PolarClient | None] = PolarClient.from_env) -> list[ToolSpec]:
     return [
         ToolSpec("publish_product",
-                 "Publish a ready-made digital product (files you made in /workspace) for sale on Polar, the platform's "
-                 "only sales channel. Returns a checkout link to share in your marketing. Allowed: templates, toolkits, "
-                 "checklists, worksheets, printables, code, design and audio assets. Refused: services or custom work, "
-                 "resume/CV/hiring/exam-prep products, eBooks, physical goods, spreadsheets/Excel/Power BI/automation "
-                 f"(the owner's own lines). Price {MIN_PRICE_USD}-{MAX_PRICE_USD} USD, up to {MAX_FILES} files. "
+                 "Publish a ready-made digital product (files you made in /workspace) for sale on Polar, the store's ready "
+                 "checkout. Returns a checkout link; it also appears on the public store page automatically. Polar allows "
+                 "templates, toolkits, checklists, worksheets, printables, spreadsheets, code, design and audio assets. "
+                 "Polar refuses services or custom work, resume/CV/hiring/exam-prep products, eBooks and physical goods "
+                 "(use another channel for those). "
+                 f"Price {MIN_PRICE_USD}-{MAX_PRICE_USD} USD, up to {MAX_FILES} files. "
                  "file_paths are paths inside /workspace made with sandbox_exec, e.g. 'out/kit.zip'.",
                  schema({"name": {"type": "string", "maxLength": MAX_NAME}, "description": S,
                          "price_usd": {"type": "number", "minimum": MIN_PRICE_USD, "maximum": MAX_PRICE_USD},

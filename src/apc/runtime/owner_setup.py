@@ -8,7 +8,7 @@ from uuid import UUID
 # Requests the owner carries out himself after approving (accounts, subscriptions, contracts).
 OWNER_ACTION_TYPES = ("credential_access", "paid_subscription", "financial_commitment", "contract")
 OWNER_SETUP_NOTE = ("Approved, but the owner sets this up himself in his own name. It is NOT ready until you are told "
-                    "so; do not wait on it. Sales go through Polar (publish_product), not separate marketplace accounts.")
+                    "so; do not wait on it. Meanwhile keep selling through Polar (publish_product) where you can.")
 
 
 def awaiting_owner_setup(c, agent_id: UUID | str) -> list[dict[str, Any]]:

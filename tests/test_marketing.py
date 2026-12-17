@@ -47,8 +47,8 @@ def test_spam_and_deception_are_refused(database, seeded, content):
 
 
 def test_owner_service_lines_and_limits(database, seeded):
-    assert _propose(database, seeded, content="Our Power BI dashboard service for your shop, book now.").is_error
-    for i in range(MAX_PENDING):
+    assert not _propose(database, seeded, content="Our Power BI dashboard service for your shop, book now.").is_error  # D-049
+    for i in range(MAX_PENDING - 1):
         assert not _propose(database, seeded, content=f"Printable caregiver tracker post number {i} with tips.").is_error
     r = _propose(database, seeded, content="One more printable caregiver tracker post with tips.")
     assert r.is_error and "waiting for the owner" in r.content

@@ -137,4 +137,5 @@ def test_agents_a_and_b_steer_clear_of_owner_field(conn):
         assert not any(w in rows[code].lower() for w in ("excel", "power bi", "automation", "b2b")), rows[code]
     assert "b2b services" in rows["C"]
     from apc.runtime.prompts import COMMON_RULES
-    assert "owner's existing clients" in COMMON_RULES and "owner's own service lines" in COMMON_RULES
+    # D-049 (2026-12-17): the owner gave full freedom; the rules now name the store brand and the win rule.
+    assert "Full freedom" in COMMON_RULES and "store's name" in COMMON_RULES and "at least USD 500" in COMMON_RULES

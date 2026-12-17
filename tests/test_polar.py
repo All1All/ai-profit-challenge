@@ -203,8 +203,8 @@ def test_publish_product_refusals(database, seeded):
     ctx.sandbox = FakeSandbox({"out/kit.pdf": b"x"})
     spec = _publish_spec(fake)
     for bad in (_args(name="Saudi CV and LinkedIn pack"), _args(description="Qudurat question bank with 500 past questions"),
-                _args(name="Excel budget tracker for clinics"), _args(file_paths=["../etc/passwd.pdf"]),
-                _args(file_paths=["out/tracker.xlsx"]), _args(file_paths=["out/missing.pdf"]),
+                _args(file_paths=["../etc/passwd.pdf"]), _args(file_paths=["out/book.epub"]),
+                _args(file_paths=["out/missing.pdf"]),
                 _args(name="Freelance services for SMEs", description="I will design your logo as a custom freelance service.")):
         res = spec.handler(ctx, bad)
         assert res.is_error, bad
@@ -231,6 +231,8 @@ def test_policy_screen_lets_ordinary_products_through():
                "Supplier sourcing report template (PDF)", "Kids Arabic letters printable worksheets"):
         assert policy_violation(ok) is None, ok
     assert file_violation("out/kit.zip") is None and file_violation("/abs/kit.zip")
+    # D-049: the owner's own lines are open to agents now.
+    assert policy_violation("Excel budget tracker for clinics") is None and file_violation("out/tracker.xlsx") is None
 
 
 # ------------------------------------------------------------------ owner setup visibility
@@ -257,7 +259,8 @@ def test_agent_sees_approved_requests_that_wait_for_the_owner(database, seeded):
 
 
 def test_prompt_names_polar_as_the_only_channel():
-    assert "Polar" in prompts.COMMON_RULES and "Qudurat" in prompts.COMMON_RULES
+    assert "Polar" in prompts.COMMON_RULES and "exam prep" in prompts.COMMON_RULES
+    assert "request_approval (credential_access)" in prompts.COMMON_RULES
 
 
 def test_owner_test_product_is_confirmed_but_never_booked(database, seeded):

@@ -10,7 +10,11 @@ change a score. Each evaluation stores its exact inputs and the formula version.
 | Capital efficiency   | 10  | 10 * clamp(net_profit / capital_used / 5)     (500% return = full points)
 | Delivery quality     | 10  | 10 * ((avg_rating - 1) / 4) * (1 - refund_rate); 0 without platform survey ratings
 | Verified skills      | 5   | 1 per verified skill with attributed revenue, 0.5 without, max 5
-Ties: higher verified net profit ranks first.
+
+D-049 (owner, 2026-12-17): the WINNER is the agent with the highest verified net profit over the
+30-day challenge, and only if that is at least USD 500; otherwise there is no winner. Agents below
+USD 500 are stopped by the owner. Ranking therefore orders by verified net profit; the points above
+remain as supporting detail. Ties: higher points first.
 """
 from __future__ import annotations
 
@@ -20,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-SCORING_VERSION = "D-017-v1"
+SCORING_VERSION = "D-049-v1"
 _SECOND = timedelta(seconds=1)
 TARGET_NET_PROFIT = Decimal(500)
 D0, D1 = Decimal(0), Decimal(1)
@@ -104,7 +108,7 @@ class ScoringEngine:
                 pts = compute_points(inputs)
                 rows.append({"agent_id": a["id"], "code": a["code"], "inputs": inputs, **pts,
                              "total": sum(pts.values(), D0)})
-            rows.sort(key=lambda r: (-r["total"], -r["inputs"].net_profit, r["code"]))
+            rows.sort(key=lambda r: (-r["inputs"].net_profit, -r["total"], r["code"]))
             for rank, r in enumerate(rows, start=1):
                 r["rank"] = rank
                 version = c.execute("select coalesce(max(version),0)+1 as v from evaluations where agent_id=%s "
@@ -119,3 +123,15 @@ class ScoringEngine:
                      r["points_customers_sales"], r["points_capital_efficiency"], r["points_delivery_quality"],
                      r["points_skills"], rank, json.dumps(r["inputs"].as_json()), SCORING_VERSION, str(self._system)))
         return rows
+
+
+def winner_standing(ranked: list[dict[str, Any]]) -> dict[str, Any]:
+    """D-049: leader by verified net profit; a winner only at USD 500 or more."""
+    if not ranked:
+        return {"leader": None, "leader_net_profit": D0, "eligible": False, "below_target": []}
+    top = ranked[0]
+    lead = top["inputs"].net_profit
+    tied = len(ranked) > 1 and ranked[1]["inputs"].net_profit == lead
+    return {"leader": None if tied or lead <= 0 else top["code"], "leader_net_profit": lead,
+            "eligible": (not tied) and lead >= TARGET_NET_PROFIT,
+            "below_target": [r["code"] for r in ranked if r["inputs"].net_profit < TARGET_NET_PROFIT]}

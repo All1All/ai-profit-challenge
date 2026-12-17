@@ -3,9 +3,9 @@
 Polar is a merchant of record for digital products. Its acceptable-use policy
 (https://polar.sh/legal/acceptable-use-policy, read 2026-12-16) prohibits human services and
 physical goods, restricts resume, hiring and exam tools and eBooks, and bans test prep that
-resells real or past exam questions. The owner's own service lines (Excel, Power BI, process
-automation) are also off limits (D-041/D-044). A refused product would put the owner's account
-at risk, so the platform refuses these listings before anything reaches Polar.
+resells real or past exam questions. A refused product would put the owner's account at risk,
+so the platform refuses these listings before anything reaches Polar. Since D-049 (2026-12-17,
+full freedom) the owner's own service lines are no longer off limits.
 
 This is a coarse keyword screen, not a legal review: it catches the categories agents proposed
 in the trials (CV packs, Qudurat/Tahsili prep, freelance services, spreadsheet templates).
@@ -29,14 +29,11 @@ _RULES: list[tuple[str, str]] = [
      "Polar prohibits human or custom services; sell a ready-made digital file the buyer downloads."),
     (r"\b(shipping|shipped|physical (products?|goods|copy|copies|items?)|printed and (mailed|delivered)|merch(andise)?|t-?shirts?|mugs?)\b",
      "Polar prohibits physical goods."),
-    (r"\b(excel|spreadsheets?|xlsx|google sheets|power ?bi|dashboards? template|rpa|workflow automation|"
-     r"process automation|business automation)\b",
-     "This is one of the owner's own service lines; agents may not compete with it."),
 ]
 _COMPILED = [(re.compile(p, re.IGNORECASE), why) for p, why in _RULES]
 
-# Files a buyer downloads. No spreadsheets or Power BI files (owner's service lines), no eBook formats.
-ALLOWED_EXTENSIONS = {".pdf", ".zip", ".docx", ".pptx", ".png", ".jpg", ".jpeg", ".svg", ".txt", ".md", ".csv",
+# Files a buyer downloads. No eBook formats (Polar restricts eBooks).
+ALLOWED_EXTENSIONS = {".pdf", ".zip", ".docx", ".pptx", ".xlsx", ".xlsm", ".pbix", ".pbit", ".png", ".jpg", ".jpeg", ".svg", ".txt", ".md", ".csv",
                       ".json", ".py", ".js", ".html", ".css", ".mp3", ".mp4", ".fig", ".psd", ".ai"}
 
 MIN_PRICE_USD = 0.5      # Polar's minimum fixed price
