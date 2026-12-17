@@ -5,6 +5,7 @@ import os
 
 from apc.api.app import TokenAuth, create_app
 from apc.api.auth import SupabaseAuth
+from apc.api.store import mount_store
 from apc.db import Database
 from apc.notify.telegram import ApprovalBot, TelegramClient, TelegramSettings
 from apc.payments.polar import PolarClient, PolarWebhooks
@@ -26,8 +27,11 @@ def build():
                               notify=bot.notify_owner if bot else None,
                               test_product_ids=frozenset(p.strip() for p in os.environ.get("POLAR_TEST_PRODUCT_IDS", "").split(",")
                                                          if p.strip()))
-    return create_app(db, TokenAuth.from_env(), bot, supabase_auth, origins,
-                      polar=polar, polar_webhook_secret=os.environ.get("POLAR_WEBHOOK_SECRET"))
+    api = create_app(db, TokenAuth.from_env(), bot, supabase_auth, origins,
+                     polar=polar, polar_webhook_secret=os.environ.get("POLAR_WEBHOOK_SECRET"))
+    mount_store(api, db, environment=os.environ.get("POLAR_ENVIRONMENT", "sandbox"),
+                public_url=os.environ.get("STORE_PUBLIC_URL", "https://three-challenge-store.netlify.app"))
+    return api
 
 
 app = build() if os.environ.get("DATABASE_URL") else None
