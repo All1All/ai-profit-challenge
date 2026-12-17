@@ -87,6 +87,27 @@ def start(conn, hours: int, per_agent: float, total: float, approved: str) -> No
     status(conn)
 
 
+def launch(conn, days: int, approved: str) -> None:
+    """The real competition (phase 8): active for `days`, no trial caps (the per-agent $100 budget
+    and the $1.5 daily model cap still apply). Past trial settings are kept under past_trials."""
+    ch = status(conn)
+    now = datetime.now(timezone.utc)
+    if ch["status"] == "active" and not ch["trial"] and ch["ends_at"] and ch["ends_at"] > now:
+        print("The challenge is already running; nothing changed.")
+        return
+    end = now + timedelta(days=days)
+    launch_info = {"at": now.isoformat(), "days": days, "approved": approved}
+    with conn.transaction():
+        conn.execute("update challenges set status='active', starts_at=%s, ends_at=%s, "
+                     "settings = (settings - 'trial') || jsonb_build_object("
+                     "'past_trials', coalesce(settings->'past_trials','[]'::jsonb) || "
+                     "  coalesce(jsonb_build_array(settings->'trial'), '[]'::jsonb), "
+                     "'launch', %s::jsonb) where id=%s",
+                     (now, end, json.dumps(launch_info), ch["id"]))
+    print(f"Challenge launched: {now.isoformat()} -> {end.isoformat()}")
+    status(conn)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -97,12 +118,19 @@ def main() -> None:
     s.add_argument("--approved", required=True, help="where the owner approved this trial")
     sub.add_parser("status")
     sub.add_parser("stop")
+    la = sub.add_parser("launch")
+    la.add_argument("--days", type=int, default=30)
+    la.add_argument("--approved", required=True, help="where the owner approved the launch")
     a = p.parse_args()
     with connect() as conn:
         if a.cmd == "start":
             if not (0 < a.hours <= 48 and 0 < a.per_agent <= 2 and 0 < a.total <= 6):
                 raise SystemExit("Outside what the owner approved (<=48h, <=$2 per agent, <=$6 total)")
             start(conn, a.hours, a.per_agent, a.total, a.approved)
+        elif a.cmd == "launch":
+            if a.days != 30:
+                raise SystemExit("The approved competition runs 30 days")
+            launch(conn, a.days, a.approved)
         elif a.cmd == "stop":
             stop(conn)
         else:

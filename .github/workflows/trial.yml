@@ -7,7 +7,7 @@ on:
 concurrency: {group: staging-db, cancel-in-progress: false}
 jobs:
   trial:
-    if: github.event.label.name == 'trial-start' || github.event.label.name == 'trial-status' || github.event.label.name == 'trial-stop'
+    if: github.event.label.name == 'trial-start' || github.event.label.name == 'trial-status' || github.event.label.name == 'trial-stop' || github.event.label.name == 'challenge-start'
     runs-on: ubuntu-latest
     env:
       SUPABASE_STAGING_DB_URL: ${{ secrets.SUPABASE_STAGING_DB_URL }}
@@ -20,5 +20,9 @@ jobs:
         run: python scripts/trial.py start --hours 24 --per-agent 2 --total 6 --approved "owner decision card, decision log D-043 / D-045"
       - if: github.event.label.name == 'trial-stop'
         run: python scripts/trial.py stop
+      # Phase 8: the real 30-day competition, started on the owner's written go (2026-12-17 04:56 UTC).
+      - if: github.event.label.name == 'challenge-start'
+        run: python scripts/trial.py launch --days 30 --approved "owner message 'ابدا' 2026-12-17 04:56 UTC (cmsg_01FwJjjLvhqmK1JbeC7fNPLJ1He6UYgSmuaSDqnsu8VLSN)"
+
       - if: github.event.label.name == 'trial-status'
         run: python scripts/trial.py status
