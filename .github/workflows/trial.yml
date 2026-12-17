@@ -1,0 +1,28 @@
+name: trial
+# Owner-approved staging trial (D-043). Label "trial-start" starts it (24h, $2 per agent, $6 total);
+# label "trial-status" prints spend and task counts; "trial-stop" (after the window) returns to draft. Remove the label after. STAGING ONLY.
+on:
+  pull_request:
+    types: [labeled]
+concurrency: {group: staging-db, cancel-in-progress: false}
+jobs:
+  trial:
+    if: github.event.label.name == 'trial-start' || github.event.label.name == 'trial-status' || github.event.label.name == 'trial-stop' || github.event.label.name == 'challenge-start'
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_STAGING_DB_URL: ${{ secrets.SUPABASE_STAGING_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q "psycopg[binary]"
+      - if: github.event.label.name == 'trial-start'
+        run: python scripts/trial.py start --hours 24 --per-agent 2 --total 6 --approved "owner decision card, decision log D-043 / D-045"
+      - if: github.event.label.name == 'trial-stop'
+        run: python scripts/trial.py stop
+      # Phase 8: the real 30-day competition, started on the owner's written go (2026-12-17 04:56 UTC).
+      - if: github.event.label.name == 'challenge-start'
+        run: python scripts/trial.py launch --days 30 --approved "owner message 'ابدا' 2026-12-17 04:56 UTC (cmsg_01FwJjjLvhqmK1JbeC7fNPLJ1He6UYgSmuaSDqnsu8VLSN)"
+
+      - if: github.event.label.name == 'trial-status'
+        run: python scripts/trial.py status

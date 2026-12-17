@@ -34,3 +34,26 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+  sandbox:
+    runs-on: ubuntu-latest
+    env:
+      APC_DOCKER_TESTS: "1"
+      APC_EGRESS_TESTS: "1"
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - run: docker build -t apc-agent-sandbox:latest -f deploy/sandbox/agent.Dockerfile deploy/sandbox
+      - run: docker pull ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
+      - run: pytest -q tests/docker -rs
+      - name: Build the server platform image
+        run: docker build -t apc-platform:ci -f deploy/server/platform.Dockerfile .
+      - name: Platform image answers /health (checks its database connection)
+        run: |
+          docker network create smoke
+          docker run -d --name smoke-db --network smoke -e POSTGRES_PASSWORD=smoke postgres:17
+          docker run -d --name apc-api-smoke --network smoke -p 8000:8000 -e DATABASE_URL=postgresql://postgres:smoke@smoke-db:5432/postgres apc-platform:ci
+          for i in $(seq 1 20); do curl -fsS localhost:8000/health && exit 0; sleep 1; done
+          docker logs apc-api-smoke; exit 1

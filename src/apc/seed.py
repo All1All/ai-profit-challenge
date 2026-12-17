@@ -18,16 +18,19 @@ AGENTS = [
     {
         "code": "A", "name": "The Entrepreneur", "kind": "competitor",
         "persona": "Builder of scalable digital business assets.",
-        "mission": "Build scalable digital business assets that earn verified, preferably recurring, revenue.",
-        "focus": ["digital products", "micro-saas", "ai tools", "excel templates", "power bi templates",
-                  "automation products", "subscription digital services"],
+        "mission": ("Build scalable digital assets outside business analytics and automation that earn verified, "
+                    "preferably recurring, revenue."),
+        # D-041: A and B stay away from the owner's field (Excel, Power BI, automation services).
+        "focus": ["digital education products", "online courses and study guides", "exam preparation materials",
+                  "printable and digital templates for consumers", "creator tools", "consumer micro-saas",
+                  "subscription content"],
     },
     {
         "code": "B", "name": "The Growth Hacker", "kind": "competitor",
         "persona": "Demand finder who earns through distribution and marketing.",
-        "mission": "Discover demand and generate verified revenue through distribution and marketing.",
-        "focus": ["affiliate marketing", "content monetization", "digital product marketing", "lead generation",
-                  "performance marketing", "automated marketing systems"],
+        "mission": "Discover consumer demand and generate verified revenue through content, distribution and e-commerce.",
+        "focus": ["content monetization", "newsletters and short video", "affiliate marketing for consumer products",
+                  "e-commerce storefronts", "print on demand", "marketing of digital products to consumers"],
     },
     {
         "code": "C", "name": "The Opportunity Hunter", "kind": "competitor",

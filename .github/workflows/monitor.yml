@@ -1,0 +1,27 @@
+name: monitor
+# Hourly health checks of the staging platform; problems go to the owner on Telegram
+# (only when they change, a reminder every 12 hours, and once when everything recovers).
+# Runs: hourly (schedules run from the default branch), manually, or with the label
+# "monitor-check" on a pull request.
+on:
+  schedule: [{cron: "17 * * * *"}]
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+concurrency: {group: monitor, cancel-in-progress: false}
+jobs:
+  monitor:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'monitor-check'
+    runs-on: ubuntu-latest
+    env:
+      MONITOR_DB_URL: ${{ secrets.SUPABASE_STAGING_DB_URL }}
+      MONITOR_ENV: staging
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_OWNER_USER_ID: ${{ vars.TELEGRAM_OWNER_USER_ID || '613503399' }}
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - run: python scripts/monitor.py

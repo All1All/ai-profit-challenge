@@ -28,6 +28,14 @@ DAILY_COMPETITOR = [
      "Write a short factual report of today's work: what you did, verified results only, money spent, blockers, "
      "and tomorrow's plan. Save it with remember (memory_type 'episodic', key 'report:<date>')."),
 ]
+# D-045: the first trial showed agents idle most of the day (work only right after the daily tasks).
+# Follow-up work sessions at these UTC hours (09:00, 13:00, 17:00 Riyadh), each created only when the
+# agent has nothing queued or running, so they never pile up. The daily cap still bounds spend.
+WORK_SESSION_HOURS_UTC = (6, 10, 14)
+WORK_SESSION = ("work_session", "general", 3, None, "Follow-up work session",
+                "Continue your plan. Read get_business_snapshot, then take the next concrete step toward a verified sale "
+                "(build, publish, market or sell). If you are blocked waiting for the owner, say exactly what you wait "
+                "for in memory and work on something that does not depend on it. Keep model spend small.")
 WEEKLY_COMPETITOR = ("strategy_review", "general", 2, "strategy", "Weekly strategy review",
                      "Read get_business_snapshot. For every open project and running experiment decide: continue, "
                      "pivot or stop, based on verified numbers only. Stop what cannot reach profit in time "
@@ -78,6 +86,14 @@ class Scheduler:
                         key = f"daily:{spec[0]}:{today.isoformat()}"
                         if self._insert(c, a, key, spec, now):
                             out.created.append(f"{a['code']}:{key}")
+                    busy = c.execute("select 1 from tasks where agent_id=%s and status in ('queued','running') limit 1",
+                                     (a["id"],)).fetchone()
+                    for h in WORK_SESSION_HOURS_UTC:
+                        if now.hour >= h and not busy:
+                            key = f"daily:{WORK_SESSION[0]}:{today.isoformat()}:{h:02d}"
+                            if self._insert(c, a, key, WORK_SESSION, now):
+                                out.created.append(f"{a['code']}:{key}")
+                                busy = True
                     key = f"weekly:{WEEKLY_COMPETITOR[0]}:{iso.year}-W{iso.week:02d}"
                     if self._insert(c, a, key, WEEKLY_COMPETITOR, now):
                         out.created.append(f"{a['code']}:{key}")

@@ -11,7 +11,7 @@ acl private_dst dst 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 169.254.
 http_access deny private_dst
 http_access allow allowed_sites
 http_access deny all
-access_log stdio:/dev/stdout
+access_log daemon:/var/log/squid/access.log squid
 cache deny all
 via off
 forwarded_for delete

@@ -10,12 +10,11 @@ import json
 from typing import Any
 from uuid import UUID
 
+from apc.runtime.owner_setup import OWNER_SETUP_NOTE, awaiting_owner_setup
 from apc.tools.base import ToolContext, ToolResult, ToolSpec, schema
 from apc.tools.builtin import S, _json, _one, _rows
 
 STALE_EXPERIMENT_DAYS = 14
-
-
 def business_snapshot(db, principal: UUID, agent_id: UUID | str) -> dict[str, Any]:
     aid = str(agent_id)
     with db.session(principal) as c:
@@ -31,11 +30,16 @@ def business_snapshot(db, principal: UUID, agent_id: UUID | str) -> dict[str, An
         skills = c.execute("select skill_code, status, effective_proficiency, capability_roi from agent_skill_library "
                            "where agent_id=%s", (aid,)).fetchall()
         pending = c.execute("select count(*) as n from approval_requests where agent_id=%s and status='pending'", (aid,)).fetchone()
+        owner_setup = awaiting_owner_setup(c, aid)
+        products = c.execute("select name, price_usd, status, checkout_url from agent_products where agent_id=%s "
+                             "order by created_at desc limit 10", (aid,)).fetchall()
     keys = ("collected_revenue_usd", "net_profit_usd", "model_usage_usd", "operating_expenses_usd", "mrr_usd",
             "budget_available_usd", "paying_customers")
     return {"financials": {k: fin.get(k) for k in keys if k in fin},
             "opportunities_by_status": opp, "open_projects": projects, "recent_experiments": exps,
-            "skills": skills, "pending_approvals": pending["n"] if pending else 0}
+            "skills": skills, "pending_approvals": pending["n"] if pending else 0,
+            "products": products,
+            "approved_awaiting_owner_setup": {"note": OWNER_SETUP_NOTE, "requests": owner_setup} if owner_setup else None}
 
 
 def get_business_snapshot(ctx: ToolContext, a: dict) -> ToolResult:

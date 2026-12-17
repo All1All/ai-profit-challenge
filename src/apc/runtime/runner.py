@@ -16,6 +16,7 @@ from apc.db import Database
 from apc.llm.router import AllModelsFailed, BudgetBlocked, BudgetExhausted, ModelRouter, RouteNotAllowed
 from apc.llm.types import ProviderError
 from apc.runtime import prompts
+from apc.runtime.owner_setup import awaiting_owner_setup
 from apc.runtime.queue import TaskQueue
 from apc.tools.base import Sandbox, ToolContext
 from apc.tools.gateway import ToolGateway
@@ -88,10 +89,12 @@ class AgentRunner:
         server_tools = WEB_SERVER_TOOLS if web_ok else []
         route = self._route_for(agent, task)
 
+        with self.db.session(principal) as c:
+            owner_setup = awaiting_owner_setup(c, agent_id) if agent["kind"] == "competitor" else []
         system = prompts.system_prompt(agent, profile)
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompts.task_message(
             task, budget=budget, memories=memories, shared=shared, strategy=profile.get("current_strategy"),
-            now_iso=datetime.now(timezone.utc).isoformat(timespec="seconds"))}]
+            now_iso=datetime.now(timezone.utc).isoformat(timespec="seconds"), owner_setup=owner_setup)}]
 
         steps = 0
         while True:

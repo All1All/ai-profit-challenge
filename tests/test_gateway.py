@@ -129,3 +129,16 @@ def test_request_approval_pauses_task(database, seeded):
 def test_redaction():
     assert redact({"api_key": "sk-1", "nested": {"Authorization": "Bearer x", "ok": 1}}) == \
         {"api_key": "[REDACTED]", "nested": {"Authorization": "[REDACTED]", "ok": 1}}
+
+
+def test_manager_overview_sees_every_competitor_read_only(database, seeded):
+    ctx = agent_ctx(database, seeded, "M")
+    g = gw()
+    assert "competition_overview" in {t.name for t in g.tools_for(ctx, "manager")}
+    r = g.execute(ctx, "competition_overview", {})
+    assert not r.is_error, r.content
+    data = json.loads(r.content)
+    assert [a["code"] for a in data["agents"]] == ["A", "B", "C"]
+    assert all(a.get("agent_id") for a in data["agents"]), "manager must see verified numbers for each agent"
+    competitor = agent_ctx(database, seeded, "A")
+    assert "competition_overview" not in {t.name for t in g.tools_for(competitor, "competitor")}

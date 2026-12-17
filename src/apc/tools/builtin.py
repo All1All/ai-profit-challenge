@@ -8,12 +8,14 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from apc.engines.market_guard import REFUSAL, off_market
 from apc.tools.base import ToolContext, ToolResult, ToolSpec, schema
 
 S = {"type": "string"}
 NS = {"type": ["string", "null"]}
 I = lambda lo, hi: {"type": "integer", "minimum": lo, "maximum": hi}  # noqa: E731
-MARKET = {"type": "string", "enum": ["SA", "GLOBAL", "BOTH"]}
+MARKET = {"type": "string", "enum": ["SA", "GLOBAL", "BOTH"],
+          "description": "SA = Saudi Arabia (KSA), GLOBAL = worldwide, BOTH = Saudi Arabia and worldwide"}
 
 
 def _rows(ctx: ToolContext, sql: str, args: tuple) -> list[dict[str, Any]]:
@@ -61,6 +63,8 @@ SCORE_FIELDS = ["demand", "willingness_to_pay", "competition", "entry_barriers",
 
 
 def record_opportunity(ctx: ToolContext, a: dict) -> ToolResult:
+    if off_market(a["title"], a["description"], a["business_model"]):
+        return ToolResult(REFUSAL, is_error=True)
     cols = ", ".join(f"score_{f}" for f in SCORE_FIELDS)
     vals = [a["scores"][f] for f in SCORE_FIELDS]
     row = _one(ctx, f"insert into opportunities(agent_id,workspace_id,title,description,market,business_model,"
@@ -100,6 +104,25 @@ def get_budget_status(ctx: ToolContext, a: dict) -> ToolResult:
     fin = _one(ctx, "select * from agent_financial_summary where agent_id=%s", (str(ctx.agent_id),))
     spend = _one(ctx, "select model_spend_today(%s) as model_spend_today_usd", (str(ctx.agent_id),))
     return ToolResult(_json({**(fin or {}), **(spend or {})}))
+
+
+def competition_overview(ctx: ToolContext, a: dict) -> ToolResult:
+    """Manager only: verified numbers for every agent, read through RLS (no write access)."""
+    agents = _rows(ctx, "select a.code, a.name, a.status, f.* from agents a "
+                        "left join agent_financial_summary f on f.agent_id = a.id "
+                        "where a.challenge_id = %s and a.kind = 'competitor' order by a.code", (str(ctx.challenge_id),))
+    for row in agents:
+        row.update(_one(ctx, "select model_spend_today(%s) as model_spend_today_usd", (str(row["agent_id"]),)) or {}
+                   if row.get("agent_id") else {})
+    tasks = _rows(ctx, "select a.code, t.status, count(*) as n from tasks t join agents a on a.id = t.agent_id "
+                       "where a.challenge_id = %s group by a.code, t.status order by a.code, t.status", (str(ctx.challenge_id),))
+    opps = _rows(ctx, "select a.code, o.status, count(*) as n from opportunities o join agents a on a.id = o.agent_id "
+                      "where a.challenge_id = %s group by a.code, o.status order by a.code, o.status", (str(ctx.challenge_id),))
+    pending = _one(ctx, "select count(*) as n from approval_requests where challenge_id = %s and status = 'pending'",
+                   (str(ctx.challenge_id),))
+    return ToolResult(_json({"agents": agents, "tasks_by_status": tasks, "opportunities_by_status": opps,
+                             "pending_approvals": (pending or {}).get("n", 0),
+                             "note": "Only verified, collected revenue counts. Rows you cannot see are hidden by policy."}))
 
 
 # ------------------------------------------------------------------ approvals
@@ -171,12 +194,19 @@ def builtin_tools() -> list[ToolSpec]:
                  create_task, agent_kinds=both),
         ToolSpec("create_project", "Start a project for a selected opportunity.",
                  schema({"name": S, "description": S, "business_model": S, "opportunity_id": NS}), create_project),
+        ToolSpec("competition_overview",
+                 "Read-only: verified revenue, profit, budget, today's model spend, task and opportunity counts for every "
+                 "competing agent, plus pending approvals. Use it before writing any report.",
+                 schema({}), competition_overview, agent_kinds=("manager",)),
         ToolSpec("get_budget_status", "Your verified financial summary, available budget and today's model spend.",
                  schema({}), get_budget_status),
         ToolSpec("request_approval",
                  "Ask the owner for anything outside your permissions or budget. All fields are mandatory and specific. "
                  "For budget_increase or revenue_reinvestment: first analyse the opportunity (at least 2 research records), "
-                 "then give its opportunity_id, expected_cost_usd and expected_benefit_usd; the owner sees the expected ROI.",
+                 "then give its opportunity_id, expected_cost_usd and expected_benefit_usd; the owner sees the expected ROI. "
+                 "For credential_access, paid_subscription, financial_commitment or contract: approval only records the "
+                 "decision; the owner then sets it up himself in his own name, which takes time. Until you are told it "
+                 "is ready, work on things that do not depend on it.",
                  schema({"request_type": {"type": "string", "enum": APPROVAL_TYPES}, "requested_resource": S,
                          "requested_permission_code": NS, "duration_days": {"type": ["integer", "null"], "minimum": 1, "maximum": 30},
                          "business_justification": S, "current_limitation": S, "expected_cost_usd": {"type": "number", "minimum": 0},

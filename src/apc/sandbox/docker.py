@@ -89,3 +89,15 @@ class DockerSandbox:
         except subprocess.TimeoutExpired:
             return {"exit_code": 124, "stdout": "", "stderr": "timeout"}
         return {"exit_code": p.returncode, "stdout": p.stdout[-20000:], "stderr": p.stderr[-5000:]}
+
+    def read_file(self, path: str, *, max_bytes: int) -> bytes:
+        """Raw bytes of a file under /workspace (for publishing products). The caller validates
+        that path is relative; head -c caps what is read, and a larger file is refused."""
+        args = ["docker", "exec", "--user", "10001:10001", self.spec.container, "head", "-c", str(max_bytes + 1),
+                "--", f"/workspace/{path}"]
+        p = subprocess.run(args, capture_output=True, timeout=120, check=False)
+        if p.returncode != 0:
+            raise FileNotFoundError(p.stderr.decode(errors="replace")[-300:] or path)
+        if len(p.stdout) > max_bytes:
+            raise ValueError(f"{path} is larger than {max_bytes} bytes")
+        return p.stdout

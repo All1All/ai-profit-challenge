@@ -6,6 +6,7 @@ so these tools cannot bypass them.
 """
 from __future__ import annotations
 
+from apc.engines.market_guard import REFUSAL, off_market
 from apc.tools.base import ToolContext, ToolResult, ToolSpec, schema
 from apc.tools.builtin import I, S, _json, _one, _rows
 
@@ -23,6 +24,10 @@ def list_opportunities(ctx: ToolContext, a: dict) -> ToolResult:
 
 
 def select_opportunity(ctx: ToolContext, a: dict) -> ToolResult:
+    opp = _one(ctx, "select title, description, business_model from opportunities where id=%s and agent_id=%s",
+               (a["opportunity_id"], str(ctx.agent_id)))
+    if opp and off_market(opp["title"], opp["description"], opp["business_model"]):
+        return ToolResult(REFUSAL, is_error=True)
     row = _one(ctx, "update opportunities set status='selected' where id=%s and agent_id=%s and status = any(%s) "
                     "returning id, title, total_score",
                (a["opportunity_id"], str(ctx.agent_id), list(OPEN_STATUSES)))
