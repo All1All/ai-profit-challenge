@@ -41,6 +41,24 @@ OWNER_ACTION_AR = (
     "3. أخبرني عند الانتهاء لأربطه بالوكيل {code} بصلاحية محدودة.\n"
     "وإلى أن تفعل، يعمل الوكيل على ما لا يعتمد عليه.")
 MAX_TEXT = 4000   # Telegram limit is 4096 characters
+POST_CALLBACK_RE = re.compile(r"^mp:([0-9a-f-]{36}):([pr])$")
+POST_DECISIONS = {"p": "published", "r": "rejected"}
+POST_DECISION_AR = {"published": "✅ تم النشر", "rejected": "❌ مرفوض"}
+
+
+def format_post(p: dict[str, Any], agent_code: str) -> str:
+    lines = [f"📣 منشور تسويقي من الوكيل {agent_code}",
+             f"القناة: {p['channel']}" + (f" ({p['target']})" if p.get("target") else ""),
+             f"الهدف: {p['goal']}", "", "النص (انسخه كما هو):", "", p["content"]]
+    if p.get("link_url") and p["link_url"] not in p["content"]:
+        lines += ["", f"الرابط: {p['link_url']}"]
+    lines += ["", "انشره بنفسك على حساب المتجر في هذه القناة ثم اضغط «نشرته»، أو اضغط «رفض»."]
+    return "\n".join(lines)
+
+
+def post_keyboard(post_id: str) -> dict[str, Any]:
+    return {"inline_keyboard": [[{"text": "✅ نشرته", "callback_data": f"mp:{post_id}:p"},
+                                 {"text": "❌ رفض", "callback_data": f"mp:{post_id}:r"}]]}
 
 
 class TelegramAPI(Protocol):
@@ -141,6 +159,23 @@ class ApprovalBot:
                 sent += 1
         return sent
 
+    def notify_marketing_posts(self) -> int:
+        """Send every new marketing post proposal to the owner. Returns how many were sent."""
+        sent = 0
+        with self.db.session(self._system) as c:
+            rows = c.execute("select m.*, a.code as agent_code from marketing_posts m join agents a on a.id=m.agent_id "
+                             "where m.status='pending' and m.notified_at is null order by m.created_at").fetchall()
+            for r in rows:
+                chat = self._owner_chat(c, r["challenge_id"])
+                if chat is None:
+                    continue
+                msg = self.api.call("sendMessage", {"chat_id": chat, "text": format_post(r, r["agent_code"])[:MAX_TEXT],
+                                                    "reply_markup": post_keyboard(str(r["id"]))})
+                c.execute("update marketing_posts set notified_at=now(), owner_message=%s where id=%s",
+                          (f"{chat}:{msg['message_id']}", r["id"]))
+                sent += 1
+        return sent
+
     def send_report(self, report_id: str) -> None:
         with self.db.session(self._system) as c:
             rep = c.execute("select * from reports where id=%s", (report_id,)).fetchone()
@@ -176,6 +211,9 @@ class ApprovalBot:
         cq = update.get("callback_query")
         if not cq:
             return {"handled": False}
+        pm = POST_CALLBACK_RE.match(cq.get("data") or "")
+        if pm:
+            return self._handle_post(cq, pm.group(1), POST_DECISIONS[pm.group(2)])
         m = CALLBACK_RE.match(cq.get("data") or "")
         if not m:
             self.api.call("answerCallbackQuery", {"callback_query_id": cq["id"], "text": "زر غير معروف"})
@@ -204,4 +242,26 @@ class ApprovalBot:
         if msg.get("message_id"):
             self.api.call("editMessageText", {"chat_id": msg["chat"]["id"], "message_id": msg["message_id"],
                                               "text": (msg.get("text") or "")[: MAX_TEXT - 40] + f"\n\n{DECISION_AR[decision]}"})
+        return {"handled": True, "ok": True, "decision": decision}
+
+    def _handle_post(self, cq: dict[str, Any], post_id: str, decision: str) -> dict[str, Any]:
+        tg_user = cq.get("from", {}).get("id")
+        with self.db.session(self._system) as c:
+            p = c.execute("select principal_for_telegram(%s) as id", (tg_user,)).fetchone()
+        if p is None or p["id"] is None:
+            self.api.call("answerCallbackQuery", {"callback_query_id": cq["id"], "text": "غير مصرّح لك"})
+            return {"handled": True, "ok": False, "reason": "unknown user"}
+        msg = cq.get("message") or {}
+        ref = f"{msg.get('chat', {}).get('id')}:{msg.get('message_id')}"
+        try:
+            with self.db.session(p["id"]) as c:
+                c.execute("select decide_marketing_post(%s,%s,%s)", (post_id, decision, ref))
+        except Exception as e:  # noqa: BLE001
+            reason = getattr(getattr(e, "diag", None), "message_primary", None) or str(e)
+            self.api.call("answerCallbackQuery", {"callback_query_id": cq["id"], "text": f"لم يُنفَّذ: {reason}"[:190]})
+            return {"handled": True, "ok": False, "reason": reason}
+        self.api.call("answerCallbackQuery", {"callback_query_id": cq["id"], "text": POST_DECISION_AR[decision]})
+        if msg.get("message_id"):
+            self.api.call("editMessageText", {"chat_id": msg["chat"]["id"], "message_id": msg["message_id"],
+                                              "text": (msg.get("text") or "")[: MAX_TEXT - 40] + f"\n\n{POST_DECISION_AR[decision]}"})
         return {"handled": True, "ok": True, "decision": decision}

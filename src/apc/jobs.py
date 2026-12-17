@@ -16,6 +16,7 @@ def run_periodic(db, challenge_id: str, bot: ApprovalBot | None = None, now: dat
     out: dict[str, Any] = {"scheduled": Scheduler(db).run(challenge_id, now).created}
     if bot is not None:
         out["approvals_sent"] = bot.notify_pending()
+        out["marketing_posts_sent"] = bot.notify_marketing_posts()
     with db.session(db.system_principal()) as c:
         status = c.execute("select status from challenges where id=%s", (challenge_id,)).fetchone()["status"]
         done_today = c.execute("select 1 from reports where challenge_id=%s and report_type='daily' and agent_id is null "
